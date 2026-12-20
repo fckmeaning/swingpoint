@@ -1,0 +1,222 @@
+"""Round win probability: train, test against a plain lookup table, and keep the model only if it truly wins.
+
+Split is by series and forward in time (70 / 15 / 15), so no round leaks between sets.
+Usage: python winprob.py
+"""
+import json
+import math
+import pickle
+from collections import defaultdict
+
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+import ingest
+
+MODEL = ingest.ROOT / ".derived" / "winprob.pkl"
+REPORT = ingest.ROOT / ".derived" / "winprob_report.json"
+STEP = 5.0  # seconds between the extra states sampled through a round
+NAMES = ["att", "def", "diff", "att_hp", "def_hp", "att_load", "def_load", "planted", "left", "elo"]
+
+
+def features(s, elo):
+    """One game state as numbers. `left` is seconds left on the clock that matters right now."""
+    planted = s["plant"] is not None and s["t"] >= s["plant"]
+    left = 45 - (s["t"] - s["plant"]) if planted else 100 - s["t"]
+    return [s["att"], s["def"], s["att"] - s["def"], s["att_hp"] / 100, s["def_hp"] / 100, s["att_load"] / 1000,
+            s["def_load"] / 1000, float(planted), min(100.0, max(0.0, left)), elo / 400]
+
+
+def states(r):
+    """States around each change plus a regular time grid. Terminal events are left out: they give the answer away."""
+    out, last, end = [r["start"]], r["start"], r["win"]["t"]
+    marks = [e for e in r["events"] if e["kind"] in ("kill", "selfkill", "teamkill", "revive", "plant", "damage")]
+    tick = STEP
+    for e in marks:
+        while tick < e["t"]:
+            out.append({**last, "t": tick})
+            tick += STEP
+        if e["kind"] != "damage":
+            out.append(e["before"])
+            out.append(e["after"])
+        last = e["after"]
+    while tick < end:
+        out.append({**last, "t": tick})
+        tick += STEP
+    over = lambda s: s["def"] == 0 or (s["att"] == 0 and s["plant"] is None)
+    return [s for s in out if not over(s)]
+
+
+def elo_before():
+    """Team strength before every series, from earlier results only."""
+    games = defaultdict(list)
+    for g in ingest.valid_games().values():
+        games[g["series_id"]].append(g)
+    order = sorted(games, key=lambda s: min(g["started_at"] for g in games[s]))
+    rating, before = defaultdict(float), {}
+    for sid in order:
+        a, b = games[sid][0]["team1_id"], games[sid][0]["team2_id"]
+        before[sid] = {a: rating[a], b: rating[b]}
+        won = total = 0
+        for g in games[sid]:
+            for side in ("1", "2"):
+                n = int(g[f"team{side}_score"])
+                total += n
+                won += n if g[f"team{side}_id"] == a else 0
+        if total:
+            step = 60 * (won / total - 1 / (1 + 10 ** ((rating[b] - rating[a]) / 400)))
+            rating[a] += step
+            rating[b] -= step
+    return order, before
+
+
+def load():
+    order, elo = elo_before()
+    rows = []
+    for k, sid in enumerate(order):
+        path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
+        if not path.exists():
+            continue
+        for r in pickle.loads(path.read_bytes()):
+            diff = elo[sid].get(r["att"], 0) - elo[sid].get(r["def"], 0)
+            st = states(r)
+            for s in st:
+                rows.append((k, sid, r["map"], float(r["att_won"]), 1 / len(st), features(s, diff)))
+    return order, rows
+
+
+def logloss(y, p):
+    p = np.clip(p, 1e-4, 1 - 1e-4)
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+class Table:
+    """Smoothed historical win rate by players alive, spike state and time: the thing a model has to beat."""
+
+    def key(self, X):
+        return [(int(x[0]), int(x[1]), int(x[7]), int(x[8] // (15 if x[7] else 25))) for x in X]
+
+    def fit(self, X, y, w):
+        self.base = float(np.average(y, weights=w))
+        self.cells = defaultdict(lambda: [0.0, 0.0])
+        coarse = defaultdict(lambda: [0.0, 0.0])
+        for k, yy, ww in zip(self.key(X), y, w):
+            for d, kk in ((self.cells, k), (coarse, k[:3])):
+                d[kk][0] += yy * ww
+                d[kk][1] += ww
+        self.coarse = {k: (a + 2 * self.base) / (n + 2) for k, (a, n) in coarse.items()}
+        self.cells = {k: (a + 5 * self.coarse[k[:3]]) / (n + 5) for k, (a, n) in self.cells.items()}
+        return self
+
+    def predict(self, X):
+        return np.array([self.cells.get(k, self.coarse.get(k[:3], self.base)) for k in self.key(X)])
+
+
+def monotone(clf, X):
+    return clf.predict_proba(X)[:, 1]
+
+
+def ece(y, p, w, bins=15):
+    idx, total, out = np.minimum((p * bins).astype(int), bins - 1), w.sum(), 0.0
+    for b in range(bins):
+        m = idx == b
+        if m.any():
+            out += w[m].sum() / total * abs(np.average(y[m], weights=w[m]) - np.average(p[m], weights=w[m]))
+    return float(out)
+
+
+def main():
+    order, rows = load()
+    k = np.array([r[0] for r in rows])
+    sid = np.array([r[1] for r in rows])
+    y, w = np.array([r[3] for r in rows]), np.array([r[4] for r in rows])
+    X = np.array([r[5] for r in rows], dtype=float)
+    present = np.unique(k)
+    c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
+    tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
+    print("states", len(rows), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
+
+    table = Table().fit(X[tr], y[tr], w[tr])
+    logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
+    logit.fit(X[tr], y[tr], logisticregression__sample_weight=w[tr])
+    # More attackers, health, money or strength can never lower the attackers' chance.
+    signs = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
+    best = None
+    for leaves in (7, 15, 31):
+        for lr in (0.03, 0.08):
+            for iters in (150, 300, 600):
+                clf = HistGradientBoostingClassifier(learning_rate=lr, max_iter=iters, max_leaf_nodes=leaves, min_samples_leaf=200,
+                                                     l2_regularization=5.0, monotonic_cst=signs, early_stopping=False, random_state=7)
+                clf.fit(X[tr], y[tr], sample_weight=w[tr])
+                score = np.average(logloss(y[va], monotone(clf, X[va])), weights=w[va])
+                if best is None or score < best[0]:
+                    best = (score, clf, {"leaves": leaves, "lr": lr, "iters": iters})
+    trees = best[1]
+    preds = {"table": table.predict(X), "logistic": monotone(logit, X), "trees": monotone(trees, X)}
+
+    # Recalibrate only if cross-checking inside the validation set says it helps.
+    cal = None
+    half = va & (k % 2 == 0), va & (k % 2 == 1)
+    gain = 0.0
+    for a, b in (half, half[::-1]):
+        iso = IsotonicRegression(out_of_bounds="clip", y_min=0.005, y_max=0.995).fit(preds["trees"][a], y[a], sample_weight=w[a])
+        gain += np.sum(w[b] * (logloss(y[b], preds["trees"][b]) - logloss(y[b], iso.predict(preds["trees"][b]))))
+    if gain > 0:
+        cal = IsotonicRegression(out_of_bounds="clip", y_min=0.005, y_max=0.995).fit(preds["trees"][va], y[va], sample_weight=w[va])
+        preds["trees"] = cal.predict(preds["trees"])
+
+    rng = np.random.default_rng(7)
+    ids = np.unique(sid[te])
+    report = {"split": {"train_series": int(len(np.unique(k[tr]))), "val_series": int(len(np.unique(k[va]))), "test_series": int(len(ids)),
+                        "test_rounds": int(round(w[te].sum()))}, "trees_params": best[2], "calibrated": cal is not None, "test": {}}
+    for n, p in preds.items():
+        report["test"][n] = {"logloss": float(np.average(logloss(y[te], p[te]), weights=w[te])),
+                             "brier": float(np.average((y[te] - p[te]) ** 2, weights=w[te])), "ece": ece(y[te], p[te], w[te])}
+    for other in ("table", "logistic"):
+        d = logloss(y[te], preds[other][te]) - logloss(y[te], preds["trees"][te])
+        num = np.array([np.sum((d * w[te])[sid[te] == s]) for s in ids])
+        den = np.array([np.sum(w[te][sid[te] == s]) for s in ids])
+        pick = rng.integers(0, len(ids), (4000, len(ids)))
+        boots = num[pick].sum(1) / den[pick].sum(1)
+        report[f"gain_over_{other}"] = {"mean": float(num.sum() / den.sum()), "ci95": [float(v) for v in np.percentile(boots, [2.5, 97.5])]}
+    bins = []
+    p = preds["trees"][te]
+    for b in range(10):
+        m = (p >= b / 10) & (p < (b + 1) / 10 if b < 9 else p <= 1)
+        if m.any():
+            bins.append({"said": float(np.average(p[m], weights=w[te][m])), "was": float(np.average(y[te][m], weights=w[te][m])), "rounds": float(w[te][m].sum())})
+    report["reliability"] = bins
+    won = report["gain_over_table"]["ci95"][0] > 0
+    report["shipped"] = "trees" if won else "table"
+    MODEL.write_bytes(pickle.dumps({"kind": report["shipped"], "trees": trees, "cal": cal, "table": table}))
+    REPORT.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(json.dumps(report, indent=1))
+
+
+class Odds:
+    """The shipped model: attackers' chance for a state, exact once the round is decided."""
+
+    def __init__(self):
+        m = pickle.loads(MODEL.read_bytes())
+        self.kind, self.trees, self.cal, self.table = m["kind"], m["trees"], m["cal"], m["table"]
+
+    def many(self, sts, elo=0.0):
+        X = np.array([features(s, elo) for s in sts], dtype=float)
+        p = self.table.predict(X) if self.kind == "table" else monotone(self.trees, X)
+        if self.kind == "trees" and self.cal is not None:
+            p = self.cal.predict(p)
+        for i, s in enumerate(sts):
+            if s["def"] == 0:
+                p[i] = 1.0
+            elif s["att"] == 0 and s["plant"] is None:
+                p[i] = 0.0
+        return p
+
+
+if __name__ == "__main__":
+    import winprob  # pickle under the module's real name, not __main__
+    winprob.main()

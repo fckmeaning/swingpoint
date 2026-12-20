@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Round replay</title></head>
+<body>
+<canvas id="view"></canvas>
+<header id="top">
+  <div class="team" id="ta"><span class="role"></span><span class="name"></span><span class="alive"></span></div>
+  <div id="chance"><div id="pa"></div><div id="bar"><i></i></div><div id="pb"></div><div id="clock"></div></div>
+  <div class="team" id="tb"><span class="role"></span><span class="name"></span><span class="alive"></span></div>
+</header>
+<aside id="table"></aside>
+<div id="left"><aside id="card" hidden></aside><aside id="story" aria-live="polite"></aside></div>
+<footer id="foot">
+  <a id="back" href="/coach.html">Review</a>
+  <button id="play" aria-label="Play or pause">Pause</button>
+  <div id="graph"><canvas id="curve"></canvas><div id="tip"></div></div>
+  <div id="modes"><button data-m="director" class="on">Director</button><button data-m="map">Map</button><button data-m="follow">Follow</button><button id="heat">Pro traffic</button></div>
+</footer>
+<p id="note"></p>
+<div id="load"><b>Loading round</b></div>
+<script type="module" src="/src/main.js"></script>
+</body></html>

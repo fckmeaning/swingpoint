@@ -1,0 +1,125 @@
+// One match: drop a file, get its review, and line up your own recording with it.
+import '@fontsource/barlow/500.css'
+import '@fontsource/barlow/600.css'
+import '@fontsource/barlow-condensed/700.css'
+import './coach.css'
+
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
+const svg = (t, a, x) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (x !== undefined) e.textContent = x; return e }
+const $ = s => document.querySelector(s), nice = s => s ? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ') : '', pct = x => Math.round(x * 100) + '%'
+const signed = (x, d = 0) => (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(d), clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+const id = new URLSearchParams(location.search).get('id')
+if (id && /^[\w-]{1,40}$/.test(id)) review(id); else begin()
+
+// ---------- adding a match ----------
+async function begin() {
+  $('#start').hidden = false; $('#new').setAttribute('aria-current', 'page')
+  const list = await fetch('/data/matches/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
+  $('#old').replaceChildren(...list.length ? list.slice().reverse().map(m => { const a = el('a', 'old', m.teams.join(' vs ')); a.href = `?id=${m.id}`; a.append(el('span', '', `${m.date}, ${m.maps.map(nice).join(', ')}, ${m.rounds} rounds`)); return a }) : [el('p', 'empty', 'None yet. The first one you add appears here.')])
+  const drop = $('#drop'), input = $('#file')
+  let busy = false
+  const say = (x, share) => { $('#job').hidden = false; $('#job p').textContent = x; $('#job progress').value = share }
+  const fail = x => { busy = false; $('#job').hidden = true; $('#problem').hidden = false; $('#problem').textContent = x }
+  const post = async (url, body) => { let r; try { r = await fetch(url, { method: 'POST', body, headers: { 'X-Intake': '1' } }) } catch { throw new Error('The analysis service is not running. Start the app again and retry.') }
+    const j = await r.json().catch(() => ({ error: 'The analysis service is not running. Start the app again and retry.' })); if (!r.ok) throw new Error(j.error); return j }
+  async function take(files) {
+    if (busy || !files.length) return
+    busy = true; $('#problem').hidden = true
+    try {
+      const got = {}
+      for (const f of files) { say(`Adding ${f.name}`, .02); const j = await post('/api/file', f); got[j.kind] = j.file }
+      if (!got.match) throw new Error('That is an ability positions file. Add the match file together with it.')
+      const { job } = await post('/api/run', JSON.stringify({ feed: got.match, extra: got.abilities ?? null }))
+      for (;;) { const s = await fetch(`/api/job/${job}`).then(r => r.json()); if (s.error) throw new Error(s.error); say(s.step, s.share); if (s.match) { location.href = `?id=${s.match}`; return } await new Promise(f => setTimeout(f, 400)) }
+    } catch (e) { fail(e.message) }
+    input.value = ''
+  }
+  input.onchange = () => take([...input.files])
+  // anywhere on the page: a near miss must not make the browser open the file
+  addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over') }); addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over') })
+  addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); take([...e.dataTransfer.files]) })
+}
+
+// ---------- the review ----------
+const WHAT = { rush: 'On a plant area within 20 s', split_hit: 'Area hit from two sides', readable_20: 'Target readable at 20 s', empty_site_15: 'A plant area left empty at 15 s', first_death_alone: 'First player lost is far from everyone', dry_contact: 'First fight without any ability', dry_defence: 'First fight without any ability', grouped_25: 'Four or more together at 25 s', spread_25: 'Nobody grouped at 25 s', stack_25: 'Three or more defenders together at 25 s', late_start: 'No fight before 45 s',
+  spread_when_up: 'Spread out when a player ahead', grouped_when_down: 'Tight together when a player behind', few_at_plant: 'Two or fewer around the planter', leave_site: 'Off the site 8 s after the plant', retake_alone: 'First retake fight taken alone', dry_retake: 'First retake fight without any ability' }
+const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bombExploded: 'with the spike', timeExpired: 'on time' }
+async function review(id) {
+  const M = await fetch(`/data/matches/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
+  if (!M) { $('#scope').textContent = 'This match is not here. Add its file below.'; return begin() }
+  $('#report').hidden = false
+  const T = Object.keys(M.teams), P = M.players, by = new Map(M.rounds.map(r => [r.id, r])), who = p => P[p]?.[0] ?? 'Unknown'
+  const wins = t => M.games.filter(g => g.score[t] > g.score[T.find(x => x !== t)]).length
+  let us = T.includes('79') ? '79' : T.includes('3429') ? '3429' : T[0], pick = null
+  const them = () => T.find(t => t !== us), color = t => t === us ? 'var(--us)' : 'var(--lo)', mapNo = r => M.games.find(g => g.id === r.game)
+  const of = (r, p) => us === r.att ? p : 1 - p
+
+  // ----- recording -----
+  const film = $('video'), key = f => `sync:${id}:${f.name}:${f.size}`; let shift = null, file = null
+  const at = (r, t) => shift + r.t0 + t
+  const state = x => { $('#state').textContent = x }
+  function show(r, t) {
+    if (!file) { $('#video').scrollIntoView({ block: 'center' }); state(''); return }
+    if (shift === null) { state('Mark the start of a round first, then this opens the right second.'); return }
+    const s = at(r, t) - 4
+    if (s < 0 || (isFinite(film.duration) && s > film.duration)) { state(`Round ${r.n} on ${nice(r.map)} is outside this recording.`); return }
+    film.currentTime = s; film.play().catch(() => {}); state(`${nice(r.map)}, round ${r.n}, ${clock(Math.max(0, t - 4))} into the round`); $('#video').scrollIntoView({ block: 'nearest' })
+  }
+  $('#clip').onchange = e => { file = e.target.files[0]; if (!file) return; if (film.src) URL.revokeObjectURL(film.src); film.src = URL.createObjectURL(file); $('#none').hidden = true; $('#player').hidden = false
+    shift = null; try { const v = localStorage.getItem(key(file)); if (v !== null && isFinite(+v)) shift = +v } catch {}
+    state(shift === null ? 'Pause on the frame where a round goes live (the barriers drop), choose that round, then press the button.' : 'Lined up as you left it last time.') }
+  film.onerror = () => { if (file) state('This browser cannot play that video. MP4 with H.264 works everywhere.') }
+  const keep = () => { try { localStorage.setItem(key(file), shift) } catch {} }
+  $('#which').replaceChildren(...M.rounds.map(r => new Option(`${nice(r.map)}, round ${r.n}`, r.id)))
+  $('#mark').onclick = () => { const r = by.get($('#which').value); shift = film.currentTime - r.t0; keep(); state(`Lined up on ${nice(r.map)}, round ${r.n}. Any moment on this page now opens in the video. Recordings with cuts need a new mark after each cut.`) }
+  document.querySelectorAll('#sync [data-d]').forEach(b => b.onclick = () => { if (shift === null) return state('Mark the start of a round first.'); shift += +b.dataset.d; film.currentTime += +b.dataset.d; keep(); state(`Shifted by ${b.dataset.d > 0 ? '+' : '−'}1 s.`) })
+
+  // ----- moments -----
+  const line = e => ({ kill: () => `${who(e.who)} kills ${who(e.on)}${e.with ? ` with the ${nice(e.with)}` : ''}`, plant: () => `${who(e.who)} plants the spike`, defuse: () => `${who(e.who)} defuses`, explode: () => 'The spike explodes' })[e.kind]()
+  function moment(r, t, big, head, sub) {
+    const m = el('div', 'm'), p = el('p', '', head), go = el('div', 'go'), v = el('button', '', 'Video'); p.append(el('span', '', sub)); v.type = 'button'; v.onclick = () => show(r, t)
+    if (r.open) { const a = el('a', '', '3D'); a.href = `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&match=${id}`; go.append(a) } go.append(v); m.append(el('b', 'n', big), p, go); return m
+  }
+  const place = r => `${nice(r.map)}, round ${r.n}`, none = x => [el('p', 'empty', x)]
+
+  function round(r) {
+    pick = r; $('#which').value = r.id; document.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === r.id))
+    $('#hr').textContent = `${place(r)}: ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`; $('#rsub').textContent = `${M.teams[us]} ${us === r.att ? 'attack' : 'defend'}. The line is their chance to win the round.${r.seen?.site === undefined ? '' : r.seen.known ? ` From the attackers' positions, the plant area was clear by ${clock(r.seen.known)}, ${Math.round(r.seen.plant - r.seen.known)} s before the spike went down.` : ' The attackers hid the plant area until the end.'}`
+    const W = 600, H = 170, L = 34, X = t => L + t / r.end * (W - L - 8), Y = p => 8 + (1 - p) * (H - 30), g = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Chance to win over the round, ending ${r.winner === us ? 'won' : 'lost'}` })
+    g.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+    for (const p of [0, .5, 1]) g.append(svg('line', { x1: L, x2: W - 8, y1: Y(p), y2: Y(p), stroke: '#ffffff22' }), svg('text', { x: L - 6, y: Y(p) + 4, 'text-anchor': 'end' }, pct(p)))
+    for (let t = 0; t <= r.end; t += 30) g.append(svg('text', { x: X(t), y: H - 4, 'text-anchor': 'middle' }, clock(t)))
+    g.append(svg('polyline', { points: [...r.curve.map(([t, p]) => `${X(t).toFixed(1)},${Y(of(r, p)).toFixed(1)}`), `${X(r.end)},${Y(+(r.winner === us))}`].join(' '), fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linejoin': 'round' }))
+    for (const e of r.steps) { const side = e.kind === 'explode' ? r.att : P[e.who]?.[1], c = svg('circle', { cx: X(e.t), cy: Y(of(r, e.p)), r: 5, fill: side ? color(side) : 'var(--dim)', stroke: 'var(--bg)', 'stroke-width': 2 }); c.append(svg('title', {}, `${clock(e.t)} ${line(e)}`)); g.append(c) }
+    $('#curve').replaceChildren(g)
+    $('#steps').replaceChildren(...r.steps.map(e => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${clock(e.t)}, chance now ${pct(of(r, e.p))}`)))
+  }
+
+  function draw() {
+    $('#title').textContent = `${M.teams[us]} ${wins(us)}–${wins(them())} ${M.teams[them()]}`; document.title = `${M.teams[us]} vs ${M.teams[them()]}: match review`
+    $('#scope').textContent = `${M.date}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.known ? '' : ' At least one team is new to the model, so both start as equals.'}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
+    $('#teams').replaceChildren(...T.map(t => { const b = el('button', '', M.teams[t]); b.type = 'button'; b.setAttribute('aria-pressed', t === us); b.onclick = () => { us = t; draw() }; return b }))
+    $('#strip').replaceChildren(...M.games.map(g => { const d = el('div', 'map'), c = el('div', 'cols'), n = el('div', 'nums'), R = M.rounds.filter(r => r.game === g.id); d.style.width = `${R.length * 19}px`
+      for (const r of R) { const b = el('button'), i = el('i'); b.type = 'button'; b.dataset.id = r.id; b.title = `Round ${r.n}: ${M.teams[r.winner]}, lowest chance ${pct(r.low[0])}`; b.setAttribute('aria-label', b.title); i.style.setProperty('--c', color(r.winner)); i.style.height = Math.max(6, (1 - r.low[0]) * 100) + '%'; b.append(i); b.onclick = () => round(r); c.append(b); n.append(el('span', '', r.n % 3 === 1 ? r.n : '')) }
+      d.append(el('h3', '', `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`), c, n); return d }))
+    const k = el('div', 'key'); for (const t of [us, them()]) { const s = el('span'), i = el('i'); i.style.setProperty('--c', color(t)); s.append(i, `${M.teams[t]} win`); k.append(s) } $('#strip').append(k); k.style.flexBasis = '100%'
+    // lost from a strong spot: the highest chance the loser had and when it slipped
+    const lost = M.rounds.filter(r => r.winner !== us && 1 - r.low[0] >= .75).sort((a, b) => a.low[0] - b.low[0])
+    $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && e.kind === 'kill' && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
+    const turns = M.rounds.flatMap(r => r.steps.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
+    $('#turns').replaceChildren(...turns.map(([r, e]) => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${place(r)}, ${clock(e.t)}`)))
+    const S = {}; for (const r of M.rounds) for (const p in r.swing) { const s = S[p] ??= { n: 0, k: 0, d: 0, a: 0, net: 0, duel: 0, support: 0, spike: 0, death: 0 }, w = r.swing[p], [a, b, c] = r.count[p]; s.n++; s.k += a; s.d += b; s.a += c
+      s.net += Object.values(w).reduce((x, y) => x + y, 0); s.duel += w.duel + w.damage; s.support += w.assist + w.trade + w.utility; s.spike += w.objective; s.death += w.death }
+    const rows = Object.entries(S).sort((a, b) => (b[1].net - a[1].net)), top = Math.max(...rows.map(x => Math.abs(x[1].net))), f = x => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(1)
+    const tab = el('table'), h = el('tr'), body = el('tbody'); ['Player', 'Team', 'K', 'D', 'A', 'Net rounds', '', 'Gun fights', 'Support', 'Spike', 'Deaths'].forEach((x, i) => { const th = el('th', [1, 7, 8, 9, 10].includes(i) ? 'hide' : '', x); th.scope = 'col'; h.append(th) }); const th = el('thead'); th.append(h); tab.append(th, body)
+    for (const [p, s] of rows) { const tr = el('tr'), bar = svg('svg', { 'aria-hidden': 'true' }), w = Math.abs(s.net) / top * 48; bar.append(svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 30, stroke: '#ffffff40' }), svg('rect', { x: (s.net < 0 ? 50 - w : 50) + '%', width: w + '%', y: 10, height: 10, rx: 2, fill: color(P[p][1]) }))
+      ;[[who(p)], [M.teams[P[p][1]], 'hide'], [s.k], [s.d], [s.a], [f(s.net)], [bar, 'ci'], [f(s.duel), 'hide'], [f(s.support), 'hide'], [f(s.spike), 'hide'], [f(s.death), 'hide']].forEach(([x, c]) => { const td = el('td', c); td.append(x); tr.append(td) }); body.append(tr) }
+    $('#people').replaceChildren(tab)
+    const H = M.habits.filter(x => x.team === us && x.n >= 5).sort((a, b) => Math.abs(b.yes - b.usual) - Math.abs(a.yes - a.usual))
+    $('#habits').replaceChildren(...H.slice(0, 8).map(x => { const r = x.where.length && by.get((x.where.find(w => by.get(w[0]).winner !== us) ?? x.where[0])[0]), t = r && x.where.find(w => w[0] === r.id)[1], head = `${WHAT[x.what]}, ${x.side === 'att' ? 'attack' : 'defence'}`, sub = `${x.yes} of ${x.n} rounds, usual is about ${Math.round(x.usual)}${r ? `. Example: ${place(r)}` : ''}`
+      return r ? moment(r, t, String(x.yes), head, sub) : (() => { const m = el('div', 'm'), p = el('p', '', head); p.append(el('span', '', sub)); m.append(el('b', 'n', '0'), p); return m })() }))
+    round(pick ?? lost[0] ?? M.rounds[0])
+  }
+  draw()
+  window.__match = { M, get us() { return us }, get shift() { return shift }, show, by }
+}

@@ -1,0 +1,1 @@
+{"name":"swingpoint","private":true,"license":"MIT","version":"0.1.0","type":"module","scripts":{"dev":"vite --port 5190 --strictPort","build":"vite build"},"devDependencies":{"playwright-core":"^1.66.1","vite":"^8.4.4"},"dependencies":{"@fontsource/barlow":"^5.3.1","@fontsource/barlow-condensed":"^5.3.1","postprocessing":"^6.39.6","three":"^0.180.0"}}

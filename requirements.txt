@@ -1,0 +1,10 @@
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.10.0
+scikit-image==0.26.0
+pillow==13.0.0
+orjson==3.13.0
+zstandard==0.26.0
+threadpoolctl==3.8.0
+shapely==2.2.0
+mapbox_earcut==2.1.0

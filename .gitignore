@@ -1,0 +1,22 @@
+# Match data and everything built from it: licensed to hackathon participants only, never committed
+*.zst
+*.jsonl
+*.pkl
+*.parquet
+*.sqlite
+*.duckdb
+*.npy
+*.csv
+/public/data/
+/.derived/
+/grid-data/
+stl-hackathon-2026-grid-starter/
+
+# Downloaded sources and local files
+/assets-src/
+/dist/
+node_modules/
+.venv/
+__pycache__/
+.env*
+.idea/workspace.xml
