@@ -1,7 +1,7 @@
 """Everything the coach page needs for the top tier (VCT and Masters): rounds, situations, decisions and kills.
 
 The page filters these rows itself, so every number it shows can be traced to named rounds.
-Usage: python coach.py build | look TEAM
+Usage: python coach.py build | plans | look TEAM
 """
 import json
 import pickle
@@ -125,15 +125,15 @@ def plans():
         m = json.loads(path.read_text(encoding="utf-8"))
         solid = np.load(ingest.ROOT / ".derived" / f"{name}.solid.npy")
         img = np.zeros((*solid.shape, 4), "u1")
-        img[solid == 0] = (38, 52, 60, 255)
-        img[solid == 3] = (46, 62, 71, 255)
-        img[solid == 2] = (70, 88, 97, 255)
+        img[solid == 0] = (84, 97, 99, 255)
+        img[solid == 3] = (96, 109, 110, 255)
+        img[solid == 2] = (146, 143, 130, 255)
         floor = solid != 1
         parts, _ = nd.label(floor)  # ground outside the outer wall is not part of the map
         edge = np.unique(np.r_[parts[0], parts[-1], parts[:, 0], parts[:, -1]])
         floor &= ~np.isin(parts, edge[edge > 0])
         img[~floor] = 0
-        img[floor & ~nd.binary_erosion(floor, iterations=2)] = (122, 143, 152, 255)
+        img[floor & ~nd.binary_erosion(floor, iterations=2)] = (214, 204, 183, 255)
         Image.fromarray(img[::-1]).save(OUT.parent / f"{name}.plan.png", optimize=True)
         spots = np.array([x[5] for r in D["rounds"] if r["map"] == name for x in r["rows"] if x[1] == "after_plant" and x[5]], float)
         k = 3 if name in ("haven", "lotus") else 2
@@ -143,8 +143,23 @@ def plans():
         if learned:  # the same areas the reader uses
             c = learned["sites"]
         D["maps"][name] = {"cx": m["cx"], "cy": m["cy"], "size": m["size"], "sites": c.round(1).tolist(), "openings": learned["shapes"] if learned else [], "spread": round(float(np.sqrt(((spots[:, None] - c[None]) ** 2).sum(2).min(1)).mean()), 1)}
+        world = [[round(y - m["cy"], 1), round(m["cx"] - x, 1)] for x, y in c.tolist()]
+        (OUT.parent / f"{name}.sites.json").write_text(json.dumps(world), encoding="utf-8")  # for the 3D view: X, Z in metres
         print(name, len(spots), "plants, mean distance to its site", D["maps"][name]["spread"])
     OUT.write_text(json.dumps(D, separators=(",", ":")), encoding="utf-8")
+    headline(D)
+
+
+def headline(D, team="79", what="clutch", side="def"):
+    """The one finding the opening screen shows, computed the same way as on the coach page."""
+    v = [(r["won"] == (side == "att"), x[3], r["sid"]) for r in D["rounds"] if r[side] == team for x in r["rows"] if x[0] == side and x[1] == what]
+    won, odds, match = (np.array(x) for x in zip(*v))
+    m, se = mean(won - odds, match)
+    c = len(set(match))
+    half = (1.96 + 2.4 / max(0.2, c - 2)) * se
+    out = {"team": D["teams"][team], "what": what, "side": side, "rounds": len(v), "matches": c, "won": round(float(won.mean()), 4), "odds": round(float(odds.mean()), 4), "gain": round(float(m), 4), "half": round(float(half), 4)}
+    (OUT.parent / "headline.json").write_text(json.dumps(out), encoding="utf-8")
+    print(out)
 
 
 def mean(x, cluster):
@@ -181,6 +196,8 @@ def look(team):
 if __name__ == "__main__":
     if sys.argv[1] == "build":
         build()
+        plans()
+    elif sys.argv[1] == "plans":
         plans()
     else:
         look(sys.argv[2])

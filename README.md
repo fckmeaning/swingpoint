@@ -8,7 +8,7 @@ Work in progress for Sky's The Limit 2026, the Cloud9 x JetBrains hackathon, Cat
 
 - **Season review** (`/coach.html`): findings with sample size and range, heatmaps, attack openings, habits and players. Filter by team, map, side, opponent, player, agent, weapon and patch. Any team can be scouted.
 - **Match review** (`/match.html`): drop in a GRID match file and get every round, the lost rounds that were nearly won, turning points, player values and habits. You can attach your own recording, mark the start of one round, and open every moment in the video. The video is played locally; it is not analysed.
-- **3D round** (`/`): a directed camera, abilities, the win chance over time and who earned each change.
+- **3D round** (`/`): opens on one finding about Cloud9 with a real round behind it. The map is drawn as a model on a table with walls cut low, so every fight stays in view. Step from moment to moment, follow a player, or look at the whole map. The win chance and who earned each change are one click away.
 
 ## Match data is not included
 
@@ -50,7 +50,7 @@ Team 79 is Cloud9. Start the app with `npm run dev` and open http://localhost:51
 2. **Credit.** Each change in that chance is shared between the kill, the assist, the trade and the damage behind it.
 3. **Decisions.** A choice is judged by the result minus the odds at that moment, not by whether the round was won.
 4. **Tactics.** A model reads the target plant area from attacker positions and abilities. Openings are grouped by where five attackers stand at 20 seconds.
-5. **Maps.** Walls and floors are inferred from where players actually walked. No game files are used.
+5. **Maps.** Walls and floors are inferred from where players actually walked. A raised spot is drawn as a box only if players do not walk up onto it; otherwise it is a slope. No game files are used.
 
 ## What held up on later matches
 
@@ -73,11 +73,11 @@ These are associations, not proof of cause. Rating weights are a stated choice, 
 
 ## Checks
 
-`scripts/` drives the real pages in Microsoft Edge: `coach.mjs`, `match.mjs`, `layout.mjs`, `framing.mjs` and `perf.mjs`. They need the dev server running and the data built.
+`scripts/` drives the real pages in Microsoft Edge: `intro.mjs`, `coach.mjs`, `match.mjs`, `layout.mjs`, `framing.mjs` and `perf.mjs`. They need the dev server running and the data built.
 
 ## Art and licences
 
-Code is under the [MIT licence](LICENSE). The base bodies and animations are by [Quaternius](https://quaternius.com), and the textures and sky are from [Poly Haven](https://polyhaven.com); both are CC0. Outfits, weapons and effects are original, made in Blender with `art/`. To rebuild the models, put the Quaternius packs in `assets-src/q`, set `BLENDER` to the Blender program and run `scripts/heroes.py`. Fonts are Barlow and Barlow Condensed under the SIL Open Font License.
+Code is under the [MIT licence](LICENSE). The base bodies and animations are by [Quaternius](https://quaternius.com), and the textures and sky are from [Poly Haven](https://polyhaven.com); both are CC0. Outfits, weapons and effects are original, made in Blender with `art/`. To rebuild the models, put the Quaternius packs in `assets-src/q`, set `BLENDER` to the Blender program and run `scripts/heroes.py`. The font is Overpass, under the SIL Open Font License.
 
 Built with AI assistance from Claude Code.
 

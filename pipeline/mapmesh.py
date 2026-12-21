@@ -18,6 +18,7 @@ import ingest
 
 OUT = ingest.ROOT / "public" / "data"
 WALL, LOW, THICK = 3.0, 1.25, 0.8  # metres; wall heights are a drawing choice, the plan is measured
+CUT, CUT_LOW = 1.15, 0.85  # what the viewer draws: walls cut off below shoulder height, like an architect's model, so nobody is hidden
 SUN = np.array([-0.52, 0.62, 0.59])  # towards the sun: X, Y, Z
 SUN = SUN / np.linalg.norm(SUN)
 FINE = 2  # light texels per grid cell and axis
@@ -52,9 +53,68 @@ def load(name):
             raised[box] &= ~me
             continue
         tops[box][me] = np.percentile(h[box][me], 75)
+    raised, soft, flat = walked_up(name, m, floor, h, ground, raised, tops)
+    h = np.where(flat, ground, h)
     base = np.where(raised | (h - ground > 0.3) & nd.binary_dilation(raised, iterations=3), ground, h)
     spread = nd.gaussian_filter(base, 2.5)
+    k = np.clip(nd.gaussian_filter(nd.binary_dilation(soft, iterations=4).astype(float), 3) * 1.4, 0, 1)
+    spread = spread * (1 - k) + nd.gaussian_filter(base, 5) * k  # a slope people can walk, not a cliff
     return m, floor, spread, heat, raised, tops
+
+
+def walked_up(name, m, floor, h, ground, raised, tops):
+    """A block is a box only if nobody strolls onto it. Where players keep walking up over an edge too high to jump,
+    it is a rise in the ground (soft); if most of them stay low there, it is not in the way at all (flat). Cached."""
+    f = ingest.ROOT / ".derived" / f"{name}.rise.npy"
+    if not f.exists():
+        import mapbuild
+        lab, n = nd.label(raised)
+        ups = np.zeros(n + 1)
+        for v in mapbuild.collect(name)[0]:
+            t, x, y = v.T
+            d = np.hypot(np.diff(x), np.diff(y))
+            ok = (np.diff(t) < 0.7) & (d > 40) & (d < 460)
+            L = lab[((x - m["x0"]) / m["cell"]).astype(int).clip(0, m["nx"] - 1), ((y - m["y0"]) / m["cell"]).astype(int).clip(0, m["ny"] - 1)]
+            ups += np.bincount(L[1:][ok & (L[:-1] == 0) & (L[1:] > 0)], minlength=n + 1)
+        C, kind = cast_points(name), np.zeros(h.shape, "u1")
+        ci, cj = ((C[:, 0] - m["x0"]) / m["cell"]).astype(int).clip(0, m["nx"] - 1), ((C[:, 1] - m["y0"]) / m["cell"]).astype(int).clip(0, m["ny"] - 1)
+        for k in range(1, n + 1):
+            me = lab == k
+            ring = nd.binary_dilation(me, iterations=2) & ~me & floor
+            step = np.median(tops[me]) - np.median(ground[me])
+            if step < 1.0 or not ring.any():
+                continue
+            per_metre = ups[k] / (ring.sum() / 2 * m["cell"] / 100) / m["rounds"] * 1000
+            if per_metre >= 1.5:
+                z = C[lab[ci, cj] == k, 2] / 100 - np.median(ground[me])
+                kind[me] = 2 if len(z) and np.mean(z < step / 2) > 0.5 else 1
+        np.save(f, kind)
+    kind = np.load(f)
+    return raised & (kind == 0), kind == 1, kind == 2
+
+
+def ears(rings):
+    """Triangles over an outline that keep every vertex. Earcut drops points on straight edges, which opens gaps where the
+    edge follows a slope, so it is shown points moved by up to 2 mm."""
+    v = np.concatenate(rings)
+    v = (v + np.random.default_rng(1).uniform(-0.002, 0.002, v.shape)).astype("f4")
+    return earcut.triangulate_float32(v, np.cumsum([len(x) for x in rings]).astype("u4")).astype(int).reshape(-1, 3)
+
+
+def lid_height(T, x, z):
+    """Lowest triangle over each point; infinity where there is none."""
+    A, B, C = T[:, 0], T[:, 1], T[:, 2]
+    d = (B[:, 2] - C[:, 2]) * (A[:, 0] - C[:, 0]) + (C[:, 0] - B[:, 0]) * (A[:, 2] - C[:, 2])
+    ok = np.abs(d) > 1e-6
+    A, B, C, d = A[ok], B[ok], C[ok], d[ok]
+    out = np.full(len(x), np.inf)
+    for s in range(0, len(x), 500):
+        px, pz = x[s:s + 500, None], z[s:s + 500, None]
+        u = ((B[:, 2] - C[:, 2]) * (px - C[:, 0]) + (C[:, 0] - B[:, 0]) * (pz - C[:, 2])) / d
+        v = ((C[:, 2] - A[:, 2]) * (px - C[:, 0]) + (A[:, 0] - C[:, 0]) * (pz - C[:, 2])) / d
+        y = np.where((u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6), u * A[:, 1] + v * B[:, 1] + (1 - u - v) * C[:, 1], np.inf)
+        out[s:s + 500] = y.min(1)
+    return out
 
 
 def cast_points(name):
@@ -142,6 +202,7 @@ def build(name):
     solid = shell.buffer(THICK, join_style="mitre", mitre_limit=2).difference(F)
     # Holes that close up completely are props: pillars, boxes, planters.
     pos, nor, idx, light, count = [], [], [], [], 0
+    kind, rim, rim_idx, rims, lids = [], [], [], 0, []
     walls, props = [], []
     for p in parts(solid):
         walls.append(p)
@@ -204,30 +265,54 @@ def build(name):
         solid_map[raster(g)] = 1 if H > 0 else 3 if any(g is d for d, _ in decks) else 2
     np.save(ingest.ROOT / ".derived" / f"{name}.solid.npy", solid_map)
     np.save(ingest.ROOT / ".derived" / f"{name}.tops.npy", Sg.astype("f4"))
+    # From here on only the picture: the same plan with the walls cut low.
+    cut = [H == WALL for _, H in body]
+    body = [(g, CUT if H == WALL else CUT_LOW if H == LOW else H) for g, H in body]
+    Sg = hf.copy()
+    for g, H in body:
+        Sg = np.where(raster(g), hf + H if H > 0 else np.maximum(Sg, -H), Sg)
     # The same height field for the viewer's camera: quarter metres across, 4 cm steps up, highest of each 2 x 2.
     low = float(hf.min()) - 0.5
     q = Sg[: S.shape[0] // 2 * 2, : S.shape[1] // 2 * 2].reshape(S.shape[0] // 2, 2, S.shape[1] // 2, 2).max((1, 3))
     (OUT / f"{name}.tops.bin").write_bytes(np.clip((q - low) / 0.04, 0, 255).astype("u1").tobytes())
     tops_spec = {"rows": q.shape[0], "cols": q.shape[1], "cell": sp.c * 2 / FINE, "low": low, "step": 0.04}
 
-    def add(P, N, I, sun, sky):
+    def add(P, N, I, sun, sky, is_cut=0.0):
         nonlocal count
+        kind.append(np.full(len(P), is_cut))
         pos.append(P); nor.append(N); idx.append(I + count); light.append(np.stack([sun, sky], 1))
         count += len(P)
 
     height = lambda X, Z: sample(h, *sp.grid(np.asarray(X), np.asarray(Z)))
-    for g0, H in body:
+    table = float(hf.min()) - 0.6  # outer walls reach down to the table the model stands on
+    for (g0, H), sliced in zip(body, cut):
+        # A light line along every top edge, so the plan reads at a glance; walls too thin for a dark middle are light all over.
+        # Split the outline into metres first, so rim, middle and sides share every vertex and no seam opens on a slope.
         g = g0.segmentize(1.0)
+        core = g0.buffer(-0.55, join_style="mitre").buffer(0.33, join_style="mitre").segmentize(1.0)
+        for q in parts(g.difference(core)):
+            r = [np.array(x.coords)[:-1] for x in (q.exterior, *q.interiors)]
+            v = np.concatenate(r).astype("f4")
+            y = (height(v[:, 0], v[:, 1]) + H if H > 0 else np.full(len(v), -H)) + (0 if sliced else 0.015)
+            rim_idx.append(ears(r).ravel() + rims)
+            rim.append(np.stack([v[:, 0], y, v[:, 1]], 1))
+            rims += len(v)
         rings = [np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)]
-        flat = np.concatenate(rings).astype("f4")
-        tri = earcut.triangulate_float32(flat, np.cumsum([len(r) for r in rings]).astype("u4")).astype(int).reshape(-1, 3)
-        a, b, c = flat[tri[:, 0]], flat[tri[:, 1]], flat[tri[:, 2]]
-        flip = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) > 0
-        tri[flip] = tri[flip][:, ::-1]  # face up
-        top = height(flat[:, 0], flat[:, 1]) + H if H > 0 else np.full(len(flat), -H)
-        i, j = sp.grid(flat[:, 0], flat[:, 1])
-        sun, sky = bake(Sg, sp.c / FINE, i * FINE, j * FINE, top + 0.02)
-        add(np.stack([flat[:, 0], top, flat[:, 1]], 1), np.tile([0.0, 1, 0], (len(flat), 1)), tri, sun, sky)
+        # The dark middle of a cut wall fits inside its light edge; the two never overlap, so they cannot flicker.
+        for q in parts(g.intersection(core)) if sliced else [g]:
+            r = [np.array(x.coords)[:-1] for x in (q.exterior, *q.interiors)]
+            v = np.concatenate(r).astype("f4")
+            tri = ears(r)
+            a, b, c = v[tri[:, 0]], v[tri[:, 1]], v[tri[:, 2]]
+            flip = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) > 0
+            tri[flip] = tri[flip][:, ::-1]  # face up
+            top = height(v[:, 0], v[:, 1]) + H if H > 0 else np.full(len(v), -H)
+            i, j = sp.grid(v[:, 0], v[:, 1])
+            sun, sky = (np.ones(len(v)), np.ones(len(v))) if sliced else bake(Sg, sp.c / FINE, i * FINE, j * FINE, top + 0.02)  # a cut is flat ink, not a surface to shade
+            lid = np.stack([v[:, 0], top, v[:, 1]], 1)
+            if sliced:
+                lids.append(lid[tri])
+            add(lid, np.tile([0.0, 1, 0], (len(v), 1)), tri, sun, sky, float(sliced))
         for k, r in enumerate(rings):
             q = np.roll(r, -1, 0)
             d = q - r
@@ -241,8 +326,8 @@ def build(name):
             P, n = [], len(r)
             deck = any(g0 is d for d, _ in decks)
             for f in rows:
-                ya = ha - 0.25 if f == 0 else ha + f * H if H > 0 else ha + f * np.maximum(0.05, -H - ha)
-                yb = hb - 0.25 if f == 0 else hb + f * H if H > 0 else hb + f * np.maximum(0.05, -H - hb)
+                ya = (np.full(len(r), table) if H > 0 else ha - 0.25) if f == 0 else ha + f * H if H > 0 else ha + f * np.maximum(0.05, -H - ha)
+                yb = (np.full(len(r), table) if H > 0 else hb - 0.25) if f == 0 else hb + f * H if H > 0 else hb + f * np.maximum(0.05, -H - hb)
                 if deck:
                     ya = yb = np.full(len(r), -H - 0.3 * (1 - f))
                 P += [np.stack([r[:, 0], ya, r[:, 1]], 1), np.stack([q[:, 0], yb, q[:, 1]], 1)]
@@ -276,6 +361,14 @@ def build(name):
     gi, gj = np.gradient(G, 2 * sp.c)
     N = np.stack([-gj.ravel(), np.ones(G.size), gi.ravel()], 1)
     N /= np.linalg.norm(N, axis=1, keepdims=True)
+    # Well inside a wall nobody knows the ground, so it drops out of sight instead of poking through the cut.
+    inside = nd.distance_transform_edt(~raster(F))[(vi.ravel() * FINE).clip(0, S.shape[0] - 1), (vj.ravel() * FINE).clip(0, S.shape[1] - 1)] > 3 * FINE
+    V[inside, 1] = float(hf.min())
+    # Nearer the edge it stays under the cut, which on a steep hill can slope below the ground beside it.
+    R, T = np.concatenate(rim), np.concatenate(rim_idx).reshape(-1, 3)
+    lids.append(R[T])
+    hid = np.nonzero(~inside & ~raster(F)[(vi.ravel() * FINE).clip(0, S.shape[0] - 1), (vj.ravel() * FINE).clip(0, S.shape[1] - 1)])[0]
+    V[hid, 1] = np.minimum(V[hid, 1], lid_height(np.concatenate(lids), V[hid, 0], V[hid, 2]) - 0.1)
     a, b = np.nonzero(use)
     w = m2 + 1
     q = a * w + b
@@ -295,14 +388,14 @@ def build(name):
 
     blobs, spec, off = [], {}, 0
     for k, a in (("wallPos", np.concatenate(pos).astype("f4")), ("wallNor", np.concatenate(nor).astype("f4")), ("wallLight", np.concatenate(light).astype("f4")),
-                 ("wallIdx", np.concatenate(idx).astype("u4")), ("floorPos", floorV.astype("f4")), ("floorNor", floorN.astype("f4")), ("floorIdx", floorI.astype("u4"))):
+                 ("wallIdx", np.concatenate(idx).astype("u4")), ("wallCut", np.concatenate(kind).astype("f4")), ("rimPos", np.concatenate(rim).astype("f4")), ("rimIdx", np.concatenate(rim_idx).astype("u4")), ("floorPos", floorV.astype("f4")), ("floorNor", floorN.astype("f4")), ("floorIdx", floorI.astype("u4"))):
         b = a.tobytes()
         spec[k] = {"off": off, "n": int(a.size), "type": a.dtype.kind}
         blobs.append(b)
         off += len(b)
     (OUT / f"{name}.mesh.bin").write_bytes(b"".join(blobs))
     lo, hi = floorV.min(0), floorV.max(0)
-    spec = {"buffers": spec, "cx": sp.cx, "cy": sp.cy, "size": [m["ny"] * sp.c, m["nx"] * sp.c], "low": lo.tolist(), "high": hi.tolist(), "sun": SUN.tolist(), "tops": tops_spec,
+    spec = {"buffers": spec, "cx": sp.cx, "cy": sp.cy, "size": [m["ny"] * sp.c, m["nx"] * sp.c], "low": lo.tolist(), "table": table, "high": hi.tolist(), "sun": SUN.tolist(), "tops": tops_spec,
             "stats": {k: m[k] for k in ("games", "rounds", "samples", "casts", "floor_m2", "known_height_share", "speed_p50")}}
     (OUT / f"{name}.mesh.json").write_text(json.dumps(spec))
     print(name, "wall tris", wall_tris, "floor tris", len(floorI), "MB", round(off / 1e6, 2), "props", len(small), "crates", len(crates), "decks", len(decks), "dropped", dropped, "extent m", np.round(hi - lo, 1))

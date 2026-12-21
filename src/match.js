@@ -1,8 +1,7 @@
 // One match: drop a file, get its review, and line up your own recording with it.
-import '@fontsource/barlow/500.css'
-import '@fontsource/barlow/600.css'
-import '@fontsource/barlow-condensed/700.css'
+import '@fontsource-variable/overpass'
 import './coach.css'
+import { tabs } from './tabs.js'
 
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
 const svg = (t, a, x) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (x !== undefined) e.textContent = x; return e }
@@ -47,7 +46,7 @@ const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bo
 async function review(id) {
   const M = await fetch(`/data/matches/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
   if (!M) { $('#scope').textContent = 'This match is not here. Add its file below.'; return begin() }
-  $('#report').hidden = false
+  tabs($('#evidence')); $('#report').hidden = false
   const T = Object.keys(M.teams), P = M.players, by = new Map(M.rounds.map(r => [r.id, r])), who = p => P[p]?.[0] ?? 'Unknown'
   const wins = t => M.games.filter(g => g.score[t] > g.score[T.find(x => x !== t)]).length
   let us = T.includes('79') ? '79' : T.includes('3429') ? '3429' : T[0], pick = null

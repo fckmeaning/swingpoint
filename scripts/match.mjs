@@ -16,7 +16,7 @@ await p.setViewportSize({ width: 1440, height: 900 })
 console.log(await p.textContent('#title'), '|', await p.textContent('#scope'))
 // recording: mark a round, then every moment must land on the right second
 await p.setInputFiles('#clip', clip); await p.waitForFunction(() => document.querySelector('video').readyState >= 1)
-await p.click('#turns button'); console.log('before marking:', await p.textContent('#state'))
+await p.click('[role=tab]:has-text("Turning points")'); await p.click('#turns button'); console.log('before marking:', await p.textContent('#state'))
 const off = await p.evaluate(async () => { const v = document.querySelector('video'), { by } = __match, r = [...by.values()][2]; document.querySelector('#which').value = r.id; v.currentTime = r.t0 + 30; await new Promise(f => v.onseeked = f); document.querySelector('#mark').click(); v.pause()
   let worst = 0, n = 0, out = 0; for (const r of by.values()) for (const e of r.steps) { if (r.t0 + e.t + 26 > v.duration) { out++; continue } __match.show(r, e.t); v.pause(); worst = Math.max(worst, Math.abs(v.currentTime - (r.t0 + e.t + 26))); n++ } return { shift: __match.shift, moments: n, worst, outside: out } })
 console.log('recording', JSON.stringify(off)); await p.screenshot({ path: `${D}/match_video.png` })

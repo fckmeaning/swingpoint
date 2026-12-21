@@ -3,7 +3,7 @@
 <body class="match">
 <header>
   <div><h1 id="title">Analyse a match</h1><p id="scope"></p></div>
-  <nav><a href="/coach.html">Season</a><a href="/match.html" id="new">Analyse a match</a></nav>
+  <nav><a class="brand" href="/">Swingpoint</a><a href="/coach.html">Season</a><a href="/match.html" id="new">Analyse a match</a></nav>
   <div id="teams" role="group" aria-label="Review for"></div>
 </header>
 <main id="start" hidden>
@@ -17,17 +17,20 @@
 </main>
 <main id="report" hidden>
   <section class="wide"><h2 id="hs">Round by round</h2><p class="sub">Each column is a round. Its height is how unlikely the win was at the worst moment: a tall column is a comeback. Pick one to see it.</p><div id="strip"></div></section>
-  <section><h2 id="hr"></h2><p class="sub" id="rsub"></p><div id="curve"></div><div id="steps"></div></section>
-  <section id="video"><h2>Recording</h2>
+  <section><h2 id="hr"></h2><p class="sub" id="rsub"></p><div id="curve"></div>
+  <div id="video"><h3>Recording</h3>
     <div id="none"><label class="btn" for="clip">Choose a video of this match<input type="file" id="clip" accept="video/*"></label><p class="sub">It is played here and never uploaded. Mark the start of one round and every moment on this page opens in the video.</p></div>
     <div id="player" hidden><video controls playsinline></video>
       <div id="sync"><label>Round on screen<select id="which"></select></label><button type="button" id="mark">It goes live at this frame</button><button type="button" data-d="-1" aria-label="Shift one second earlier">−1 s</button><button type="button" data-d="1" aria-label="Shift one second later">+1 s</button></div>
       <p class="sub" id="state" role="status"></p></div>
+  </div></section>
+  <section aria-labelledby="hm"><h2 id="hm">Moments of the round</h2><p class="sub">How far each one moved the chance to win. Open it in 3D or in your recording.</p><div id="steps"></div></section>
+  <section class="wide" id="evidence" aria-labelledby="he"><h2 id="he">Look closer</h2><div role="tablist" aria-labelledby="he"></div>
+  <div role="tabpanel" id="away" data-tab="Rounds that got away"><h3>Rounds that got away</h3><p class="sub">Lost after the odds reached 75% or more.</p><div id="lost"></div></div>
+  <div role="tabpanel" id="turning" data-tab="Turning points"><h3>Turning points</h3><p class="sub">The kills and plants that moved the odds most, for both teams. Defuses are left out: by then the fight is over.</p><div id="turns"></div></div>
+  <div role="tabpanel" id="squad" data-tab="Players"><h3>Players</h3><p class="sub">Rounds each player added or cost over the match, split by how. Support is assists, trades and ability damage.</p><div id="people"></div></div>
+  <div role="tabpanel" id="usual" data-tab="Habits"><h3>Habits in this match</h3><p class="sub">Times it happened, next to what is usual for top teams on these maps. One match is too short to prove a habit, so read it as a reason to look.</p><div id="habits"></div></div>
   </section>
-  <section><h2>Rounds that got away</h2><p class="sub">Lost after the odds reached 75% or more.</p><div id="lost"></div></section>
-  <section><h2>Turning points</h2><p class="sub">The kills and plants that moved the odds most, for both teams. Defuses are left out: by then the fight is over.</p><div id="turns"></div></section>
-  <section class="wide"><h2>Players</h2><p class="sub">Rounds each player added or cost over the match, split by how. Support is assists, trades and ability damage.</p><div id="people"></div></section>
-  <section class="wide"><h2>Habits in this match</h2><p class="sub">Times it happened, next to what is usual for top teams on these maps. One match is too short to prove a habit, so read it as a reason to look.</p><div id="habits"></div></section>
 </main>
 <footer><p>Win chances come from a model trained on pro rounds. This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.</p></footer>
 <script type="module" src="/src/match.js"></script>

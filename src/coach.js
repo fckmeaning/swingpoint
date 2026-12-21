@@ -1,9 +1,8 @@
 // The coach page: filters, findings with their evidence, map, situations, habits, players.
 // Every number is computed here from rows that name their round, so any claim can be opened in 3D.
-import '@fontsource/barlow/500.css'
-import '@fontsource/barlow/600.css'
-import '@fontsource/barlow-condensed/700.css'
+import '@fontsource-variable/overpass'
 import './coach.css'
+import { tabs } from './tabs.js'
 
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
 const $ = s => document.querySelector(s), US = '79'
@@ -33,8 +32,9 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || ''; delete F.focus
-let layer = 'deaths'
+let focus = F.focus || '', all = false; delete F.focus
+let layer = focus ? 'focus' : 'deaths'
+const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
 function fields() {
   const mine = D.rounds.filter(r => r.att === F.team || r.def === F.team), count = {}
@@ -48,9 +48,11 @@ function fields() {
     ['weapon', 'Weapon', some(r => r.kills.map(k => k[3])).sort().map(w => [w, nice(w)]), 'Any weapon'], ['patch', 'Patch', some(r => [r.patch]).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map(p => [p, p]), 'All patches']]
 }
 function drawFilters() {
-  $('#filters').replaceChildren(...fields().map(([k, label, opts, all]) => { const l = el('label', '', label), s = el('select'); s.name = k
+  const made = fields().map(([k, label, opts, all]) => { const l = el('label', '', label), s = el('select'); s.name = k
     if (all) s.append(new Option(all, '')); for (const [v, t] of opts) s.append(new Option(t, v)); if (F[k] && !opts.some(o => o[0] === F[k])) F[k] = ''
-    s.value = F[k]; s.onchange = () => { F[k] = s.value; if (k === 'team') F.player = F.foe = F.agent = ''; draw() }; l.append(s); return l }))
+    s.value = F[k]; s.onchange = () => { F[k] = s.value; if (k === 'team') F.player = F.foe = F.agent = ''; draw() }; l.append(s); return l })
+  const more = el('details'), box = el('div'), set = made.slice(3).filter(l => l.lastChild.value).length; more.append(el('summary', '', set ? `More filters (${set})` : 'More filters'), box); box.append(...made.slice(3)); more.open = $('#filters details')?.open ?? set > 0
+  $('#filters').replaceChildren(...made.slice(0, 3), more)
 }
 
 // ---------- numbers ----------
@@ -134,8 +136,8 @@ function drawMap(G, sel) {
       for (const d of dots) { const cx = d.u * n, cy = d.v * m; for (let i = Math.max(0, cy - 3 * q | 0); i < Math.min(m, cy + 3 * q); i++) for (let j = Math.max(0, cx - 3 * q | 0); j < Math.min(n, cx + 3 * q); j++) a[i * n + j] += Math.exp(-((i - cy) ** 2 + (j - cx) ** 2) / (2 * (q * .8) ** 2)) }
       const top = Math.max(...a), o = new OffscreenCanvas(n, m), og = o.getContext('2d'), im = og.createImageData(n, m), c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
       for (let i = 0; i < a.length; i++) { im.data[i * 4] = c[0]; im.data[i * 4 + 1] = c[1]; im.data[i * 4 + 2] = c[2]; im.data[i * 4 + 3] = 205 * Math.max(0, a[i] / top - .06) } og.putImageData(im, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(o, 0, 0, w, h) }
-    for (const d of dots) { g.beginPath(); g.arc(d.u * w, d.v * h, dots.length > 250 ? 1.8 : 4, 0, 7); g.fillStyle = hex; g.globalAlpha = dots.length > 250 ? .75 : 1; g.fill(); if (dots.length <= 250) { g.strokeStyle = '#0c1216'; g.lineWidth = 1.5; g.stroke() } } g.globalAlpha = 1
-    g.font = '600 13px Barlow'; g.textAlign = 'center'; M.sites.forEach(([x, y], i) => { const u = (.5 + (y - M.cy) / M.size[0]) * w, v = (.5 - (x - M.cx) / M.size[1]) * h; g.strokeStyle = '#eef3f5'; g.lineWidth = 1.5; g.strokeRect(u - 11, v - 11, 22, 22); g.fillStyle = '#0c1216cc'; g.fillRect(u - 11, v - 11, 22, 22); g.fillStyle = '#eef3f5'; g.fillText(i + 1, u, v + 4.5) }) }
+    for (const d of dots) { g.beginPath(); g.arc(d.u * w, d.v * h, dots.length > 250 ? 1.8 : 4, 0, 7); g.fillStyle = hex; g.globalAlpha = dots.length > 250 ? .75 : 1; g.fill(); if (dots.length <= 250) { g.strokeStyle = '#182123'; g.lineWidth = 1.5; g.stroke() } } g.globalAlpha = 1
+    g.font = '700 14px "Overpass Variable"'; g.textAlign = 'center'; M.sites.forEach(([x, y], i) => { const u = (.5 + (y - M.cy) / M.size[0]) * w, v = (.5 - (x - M.cx) / M.size[1]) * h; g.strokeStyle = '#f1ead9'; g.lineWidth = 1.5; g.strokeRect(u - 11, v - 11, 22, 22); g.fillStyle = '#182123cc'; g.fillRect(u - 11, v - 11, 22, 22); g.fillStyle = '#f1ead9'; g.fillText(i + 1, u, v + 4.5) }) }
   paint.map = 1; repaint = paint; img.complete ? paint() : img.onload = paint
   const tip = $('#tip'), near = e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let m = null, q = 18 ** 2; for (const d of dots) { const z = (d.u * b.width - x) ** 2 + (d.v * b.height - y) ** 2; if (z < q) { q = z; m = d } } return [m, x, y, b.width] }
   cv.onmousemove = e => { const [d, x, y, w] = near(e); tip.hidden = !d; cv.style.cursor = d && have.has(d.r.id) ? 'pointer' : 'default'; if (!d) return
@@ -158,7 +160,7 @@ const link = (r, t) => `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&back=
 // ---------- rounds that show it ----------
 // Where five attackers stand at 20 s. The groups come from every pro round on the map, the pictures are real rounds.
 function drawOpenings(G) {
-  const M = D.maps[shown], box = $('#opens'); $('#openings').hidden = !M?.openings?.length || F.side === 'def'; if ($('#openings').hidden) return
+  const M = D.maps[shown], box = $('#opens'); if (!M?.openings?.length || F.side === 'def') { $('#ho').textContent = 'Attack openings'; box.replaceChildren(el('p', 'empty', F.side === 'def' ? 'Openings describe the attack. Choose both sides or attack to see them.' : 'No openings learned for this map.')); G.opens = []; return }
   const mine = G.rounds.filter(x => x.s === 'att' && x.r.map === shown && x.r.seen.open !== undefined), all = D.rounds.filter(r => r.map === shown && r.att !== F.team && r.seen.open !== undefined)
   $('#ho').textContent = `Attack openings on ${nice(shown)}`
   G.opens = M.openings.map((shape, i) => { const v = mine.filter(x => x.r.seen.open === i); return { key: `open:${i}|att`, what: `open:${i}`, s: 'att', shape, i, habit: true, v: v.map(x => ({ ...x, p: x.r.p0, t: 20, at: null })), n: v.length, share: v.length / (mine.length || 1), peers: all.filter(r => r.seen.open === i).length / (all.length || 1) } })
@@ -225,9 +227,11 @@ function draw() {
   $('#title').textContent = F.team === US ? `${T}: review` : `${T}: scouting`; $('#hf').textContent = F.team === US ? 'What stands out' : 'How to play against them'
   $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rounds in ${m} matches, ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
   $('#tested').textContent = `${found.tried} things checked. Solid ones pass a test that allows for checking many at once.`
-  $('#list').replaceChildren(...found.list.length ? found.list.map(card) : [el('p', 'empty', `Nothing stands out from chance in ${G.rounds.length} rounds. Widen the filters, for example all maps or both sides.`)])
-  if (found.weak.length) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
+  const show = all || found.list.findIndex(x => x.key === focus) > 2 ? found.list : found.list.slice(0, 3)
+  $('#rest').hidden = found.list.length <= 3; $('#rest').textContent = show.length < found.list.length ? `Show ${found.list.length - 3} more` : 'Show the top three'; $('#rest').onclick = () => { all = show.length < found.list.length; if (!all && found.list.findIndex(x => x.key === focus) > 2) focus = ''; draw() }
+  $('#list').replaceChildren(...found.list.length ? show.map(card) : [el('p', 'empty', `Nothing stands out from chance in ${G.rounds.length} rounds. Widen the filters, for example all maps or both sides.`)])
+  if (found.weak.length && show === found.list) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
   drawTables(G); select(); save()
 }
-draw()
+draw(); if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')
 window.__coach = { D, F, get G() { return G }, get found() { return found }, draw, pick }

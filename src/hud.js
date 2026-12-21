@@ -14,17 +14,16 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   const mine = p => usAtt ? p : 1 - p // win chance and swings are shown for the teal side
   const steps = R.events.map(e => [e.t, e.p])
   const name = id => R.players[id]?.name ?? '?'
-  for (const [box, id] of [['#ta', us], ['#tb', them]]) {
-    $(box + ' .name').textContent = R.teams[id]; $(box + ' .role').textContent = id === R.att ? 'Attacking' : 'Defending'
-    for (let i = 0; i < 5; i++) $(box + ' .alive').append(el('i'))
-  }
-  $('#note').textContent = `${nice(R.map)}, round ${R.round}, ${R.date}. Floor plan from pro movement data; wall heights are illustrative. Dashed ring: estimated landing spot.`
+  const men = new Map()
+  for (const [box, id] of [['#ta', us], ['#tb', them]]) { $(box + ' .name').textContent = R.teams[id]; $(box + ' .role').textContent = id === R.att ? 'attacking' : 'defending' }
+  $('#note').textContent = `${nice(R.map)}, round ${R.round}, ${R.date}. A model of the map built from where professionals walk, with the walls cut low so you can see over them. Lighter floor means busier paths. Numbers mark plant areas. A pointer shows where a player looks, a cross where one fell. Positions between samples are filled in, and a dashed ring is an estimated landing spot. This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.`
 
   const rows = new Map(), table = $('#table')
   for (const [id, p] of Object.entries(R.players)) {
-    const face = el('img'); face.src = faces[id]; face.alt = ''
+    const face = el('img'), m = el('button'), who = `${p.name}, ${nice(p.agent)}`; face.src = faces[id]; face.alt = ''
+    m.append(face); m.title = who; m.setAttribute('aria-label', 'Follow ' + who); m.style.setProperty('--c', HEX[p.team]); m.onclick = () => follow(id); $(p.team === us ? '#ta .men' : '#tb .men').append(m); men.set(id, m)
     const r = el('button', 'row'), n = el('span', '', p.name), v = el('b', '', '0'), bar = el('i')
-    n.append(el('small', '', `${nice(p.agent)}, ${p.role.toLowerCase()}`)); r.style.setProperty('--c', HEX[p.team]); r.append(face, n, v, bar, el('u')); r.onclick = () => follow(id); r.title = 'Follow ' + p.name; r.dataset.id = id
+    n.append(el('small', '', nice(p.agent))); r.style.setProperty('--c', HEX[p.team]); r.append(n, v, bar, el('u')); r.onclick = () => follow(id); r.dataset.id = id
     table.append(r); rows.set(id, { r, v, bar, shown: null, rank: -1 })
   }
   const gains = new Map([...rows.keys()].map(id => [id, []]))
@@ -46,8 +45,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       line(); c.lineWidth = 2; c.strokeStyle = col; c.stroke(); c.restore()
     }
     c.fillStyle = '#ffffff40'; c.fillRect(0, H / 2, W, 1)
-    for (const { e, team } of casts) { c.fillStyle = HEX[team]; c.globalAlpha = .8; c.fillRect(X(e.t) - 1, team === us ? 0 : H - 7, 2, 7) } c.globalAlpha = 1
-    for (const e of beats) { c.fillStyle = e.kind === 'kill' ? HEX[R.players[e.actor].team] : '#ffd35a'; c.beginPath(); c.arc(X(e.t), Y(mine(e.p)), 4.5, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#0c1216'; c.stroke() }
+    for (const e of beats) { c.fillStyle = e.kind === 'kill' ? HEX[R.players[e.actor].team] : '#ffd35a'; c.beginPath(); c.arc(X(e.t), Y(mine(e.p)), 5.5, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#182123'; c.stroke() }
   }
   const pick = e => { const b = canvas.getBoundingClientRect(); return THREE.MathUtils.clamp((e.clientX - b.left) / b.width, 0, 1) * T }
   let held = false
@@ -55,7 +53,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   canvas.onpointerup = canvas.onpointercancel = () => { held = false }
   canvas.onpointerleave = () => { tip.style.opacity = 0 }
   canvas.onpointermove = e => { const t = pick(e); if (held) seek(t)
-    const p = mine(R.curve[Math.min(R.curve.length - 1, Math.round(t * 2))][1]); tip.textContent = `${t.toFixed(0)} s: ${R.teams[us]} ${pct(p)}%`; tip.style.opacity = 1; tip.style.left = X(t) + 'px' }
+    const p = mine(R.curve[Math.min(R.curve.length - 1, Math.round(t * 2))][1]); tip.textContent = `${R.teams[us]} ${pct(p)}% at ${t.toFixed(0)} s`; tip.style.opacity = 1; tip.style.left = X(t) + 'px' }
 
   function title(e) {
     if (e.kind === 'kill') return `${name(e.actor)} kills ${name(e.target)}`
@@ -80,33 +78,36 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     return out
   }
   let shownBeat = -2, shownAlive = '', shownP = -1, shownClock = ''
-  const story = $('#story')
+  let open = false; const story = $('#story')
   function tell(i) {
     story.replaceChildren()
     if (i < 0) { // before anything happened: what this round is and why it is worth a look
       const b = el('div', 'beat'), low = Math.min(...R.curve.map(([, p]) => R.winner === R.att ? p : 1 - p))
-      b.style.setProperty('--c', HEX[R.winner]); b.append(el('h2', '', `${R.teams[R.winner]} win a round they had at ${Math.max(1, pct(low))}%`), el('p', '', `Every kill, plant and ability is replayed from match data. The number on each event is how far it moved the chance to win.`)); story.append(b); return
+      b.style.setProperty('--c', HEX[R.winner]); b.append(el('h2', '', `${R.teams[R.winner]} win a round they had at ${Math.max(1, pct(low))}%`), el('p', '', 'The number on each moment is how many points of win chance it was worth.')); story.append(b); return
     }
     const e = beats[i], team = e.actor ? R.players[e.actor].team : R.att, d = e.d * (team === R.att ? 1 : -1)
     const b = el('div', 'beat'); b.style.setProperty('--c', HEX[team])
     b.append(el('span', 'big', signed(d)), el('h2', '', title(e)), el('p', '', why(e, i)))
+    const more = el('details'); more.append(el('summary', '', 'Who earned it')); more.open = open; more.ontoggle = () => { open = more.open }
     const plus = e.credit.filter(c => c[1] !== 'death' && c[2] > 0)
     if (plus.length) {
       const s = el('div', 'split'), w = el('div', 'who')
       for (const [id, what, v] of plus) { const k = el('i'); k.style.flex = v; s.append(k); const x = el('span'); x.append(el('b', '', name(id)), ` ${what === 'trade' ? 'avenged' : WHAT[what]} ${signed(v)}`); w.append(x) }
-      b.append(s, w)
+      more.append(s, w)
     }
     if (e.setup?.length) {
       const u = el('div', 'setup')
       for (const [id, ability, age, how] of e.setup) { const x = el('p'); x.append(el('b', '', `${name(id)}, ${nice(ability)}`), ` ${how === 'near' ? 'used next to this spot' : 'aimed this way'} ${Math.max(1, Math.round(age))} s earlier`); u.append(x) }
-      u.append(el('small', '', 'Context, not scored')); b.append(u)
+      u.append(el('small', '', 'Context, not scored')); more.append(u)
     }
+    if (more.children.length > 1) b.append(more)
     story.append(b)
   }
   // Career card of the followed player, against the player's own league.
   const card = $('#card'), SUB = [['swing', 'Swing'], ['support', 'Support'], ['kills', 'Kills'], ['survival', 'Survival'], ['damage', 'Damage'], ['consistency', 'Consistency'], ['multikills', 'Multi-kills']]
   function profile(id) {
-    for (const o of rows.values()) o.r.classList.toggle('on', o.r.dataset.id === id)
+    for (const [i, m] of men) { m.classList.toggle('on', i === id); m.setAttribute('aria-pressed', i === id) }
+    story.hidden = !!id && innerHeight < 900
     const p = id && R.players[id], q = p?.rating
     card.hidden = !q
     if (!q) return
@@ -120,10 +121,12 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     card.replaceChildren(face, el('span', 'num', q.rating.toFixed(2)), el('h2', '', p.name), el('p', '', q.provisional ? `${q.rounds} rounds, provisional` : `${q.league}, ${q.rank} of ${q.of}`), scale,
       el('small', '', `80% range ${q.low.toFixed(2)} to ${q.high.toFixed(2)} from ${q.rounds.toLocaleString('en')} rounds. 1.00 is average.`), el('h3', '', `Compared with other ${p.role.toLowerCase()}s`), list)
   }
-  const v = new THREE.Vector3(), covered = () => vw > 900 && (v.x + 1) / 2 * vw > vw - 310 && v.y > -.25 // under the table
+  let seen = 0, boxes = []
+  const notes = () => { if (seen++ % 12 === 0) boxes = ['#story', '#card', '#impact', '#about'].map(s => $(s)).filter(e => !e.hidden && e.offsetHeight > 20).map(e => e.getBoundingClientRect()); return boxes } // measured now and then: layout reads are dear
+  const v = new THREE.Vector3(), side = $('#impact'), covered = () => document.body.classList.contains('intro') && (vw > 800 ? (v.x + 1) / 2 * vw < 540 : v.y < 0) || !side.hidden && (v.x + 1) / 2 * vw > vw - 360
   return {
     profile,
-    size(w, h) { vw = w; vh = h; const b = $('#graph').getBoundingClientRect(), r = Math.min(2, devicePixelRatio); W = b.width; H = b.height; canvas.width = W * r; canvas.height = H * r; plot() },
+    size(w, h) { vw = w; vh = h; const b = $('#graph').getBoundingClientRect(), r = Math.min(2, devicePixelRatio); if (!b.width) return; W = b.width; H = b.height; canvas.width = W * r; canvas.height = H * r; plot() },
     draw(t, camera) {
       const i = Math.min(R.curve.length - 1, Math.floor(t * 2)), k = at(steps, t)
       const fresh = k >= 0 && steps[k][0] > R.curve[i][0] ? steps[k][1] : R.curve[i][1]
@@ -133,7 +136,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       const c = t >= R.end ? `${R.teams[R.winner]} win` : `${planted ? 'Spike ' : ''}${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`
       if (c !== shownClock) { $('#clock').textContent = shownClock = c; $('#clock').classList.toggle('spike', !!planted) }
       const alive = count(t), key = alive.join()
-      if (key !== shownAlive) { for (const [n, box] of [[alive[0], '#ta'], [alive[1], '#tb']]) document.querySelectorAll(box + ' .alive i').forEach((x, j) => x.classList.toggle('x', j >= n)); shownAlive = key }
+      if (key !== shownAlive) { for (const [id, m] of men) m.classList.toggle('dead', actors.get(id).dead); shownAlive = key }
       const b = at(beats.map(e => [e.t]), t)
       if (b !== shownBeat) { tell(b); shownBeat = b }
       // table, best first
@@ -144,10 +147,14 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
         o.r.classList.toggle('dead', actors.get(id).dead) })
       // names over heads
       let n = 0
+      const busy = notes(), put = []
       for (const a of actors.values()) { const d = tags[n++]; v.copy(a.pos); v.y += 2.15; v.project(camera)
-        const on = !a.dead && v.z < 1 && Math.abs(v.x) < 1 && !covered() && v.y > -.78 && v.y < .74
+        const x = (v.x + 1) / 2 * vw, y = (1 - v.y) / 2 * vh, on = !a.dead && v.z < 1 && Math.abs(v.x) < 1 && !covered() && v.y > -.78 && v.y < .78 && !busy.some(b => x > b.left - 20 && x < b.right + 20 && y > b.top - 4 && y < b.bottom + 30)
         if (d._on !== on) { d.style.display = on ? '' : 'none'; d._on = on }
-        if (on) { d.style.transform = `translate(${((v.x + 1) / 2 * vw).toFixed(1)}px,${((1 - v.y) / 2 * vh).toFixed(1)}px) translate(-50%,-100%)`; const old = a.age > 1.5; if (d._old !== old) { d.classList.toggle('old', old); d._old = old } } }
+        if (on) { put.push([x, y, d]); const old = a.age > 1.5; if (d._old !== old) { d.classList.toggle('old', old); d._old = old } } }
+      put.sort((a, b) => b[1] - a[1])
+      put.forEach(([x, y, d], i) => { const w = d._w ??= d.offsetWidth; for (let k = 0; k < i; k++) { const [X, , o] = put[k]; if (Math.abs(X - x) < (w + o._w) / 2 + 3 && Math.abs(o._y - y) < 28) { y = o._y - 28; k = -1 } } d._y = y
+        d.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)` })
       n = 0
       for (const c of casts) { const a = t - c.e.t; if (a < 0 || a > 2.4 || n >= calls.length) continue
         v.copy(c.from); v.y += 2.75; v.project(camera); if (v.z > 1 || Math.abs(v.x) > .93 || v.y > .72 || v.y < -.7 || covered()) continue
@@ -155,12 +162,13 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
         d.style.display = ''; d.style.opacity = Math.min(1, a * 6, (2.4 - a) * 2); d.style.transform = `translate(${((v.x + 1) / 2 * vw).toFixed(1)}px,${((1 - v.y) / 2 * vh).toFixed(1)}px) translate(-50%,-100%)` }
       for (; n < calls.length; n++) calls[n].style.display = 'none'
       n = 0
-      for (const e of beats) { const a = t - e.t; if (a < 0 || a > 1.5 || n >= pops.length || !e.actor) continue
-        const d = pops[n++], team = R.players[e.actor].team, at3 = e.bpos || e.apos; v.set(at3[0], at3[1] + 2.4 + a * .9, at3[2]).project(camera)
+      for (const e of [beats[b]]) { const a = e ? t - e.t : -1; if (a < 0 || a > 2 || n >= 1 || !e.actor) continue
+        const d = pops[n++], team = R.players[e.actor].team, at3 = e.bpos || e.apos; v.set(at3[0], at3[1] + 2.9, at3[2]).project(camera)
         const px = (v.x + 1) / 2 * vw, py = (1 - v.y) / 2 * vh, shown = card.hidden ? null : card.getBoundingClientRect()
-        d.style.display = v.z > 1 || v.y > .6 || covered() || shown && px < shown.right + 40 && py > shown.top && py < shown.bottom + 50 ? 'none' : ''; d.style.setProperty('--c', HEX[team]); d.textContent = signed(e.d * (team === R.att ? 1 : -1)); d.style.opacity = Math.min(1, (1.5 - a) * 2)
-        d.style.transform = `translate(${((v.x + 1) / 2 * vw).toFixed(1)}px,${((1 - v.y) / 2 * vh).toFixed(1)}px) translate(-50%,-100%) scale(${(1 + .5 * Math.exp(-a * 14)).toFixed(3)})` }
+        d.style.display = v.z > 1 || v.y > .66 || covered() || shown && px < shown.right + 40 && py > shown.top && py < shown.bottom + 50 ? 'none' : ''; d.style.setProperty('--c', HEX[team]); if (d._e !== e) { d.replaceChildren(signed(e.d * (team === R.att ? 1 : -1)), el('span', '', title(e))); d._e = e } d.style.opacity = Math.min(1, (2 - a) * 2)
+        d.style.transform = `translate(${((v.x + 1) / 2 * vw).toFixed(1)}px,${((1 - v.y) / 2 * vh).toFixed(1)}px) translate(-50%,-100%) scale(${(1 + .15 * Math.exp(-a * 14)).toFixed(3)})` }
       for (; n < pops.length; n++) pops[n].style.display = 'none'
+      if (!still) return
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); g.drawImage(still, 0, 0)
       g.fillStyle = '#fff'; g.fillRect(Math.round(X(Math.min(t, T)) * canvas.width / W) - 1, 0, 2, canvas.height)
     }

@@ -1,21 +1,29 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Round replay</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Swingpoint: round review for VALORANT coaches</title></head>
 <body>
 <canvas id="view"></canvas>
 <header id="top">
-  <div class="team" id="ta"><span class="role"></span><span class="name"></span><span class="alive"></span></div>
-  <div id="chance"><div id="pa"></div><div id="bar"><i></i></div><div id="pb"></div><div id="clock"></div></div>
-  <div class="team" id="tb"><span class="role"></span><span class="name"></span><span class="alive"></span></div>
+  <div class="team" id="ta"><p><b class="name"></b> <span class="role"></span></p><div class="men"></div></div>
+  <div id="chance"><div id="pa"></div><div id="mid"><div id="bar"><i></i></div><div id="clock"></div></div><div id="pb"></div></div>
+  <div class="team" id="tb"><p><b class="name"></b> <span class="role"></span></p><div class="men"></div></div>
 </header>
-<aside id="table"></aside>
+<section id="intro" hidden>
+  <p class="brand"><b>Swingpoint</b> Round review for VALORANT coaches</p>
+  <h1></h1>
+  <p class="lead"></p>
+  <div class="act"><button id="watch" class="main">Watch the round</button><a id="more" href="/coach.html">See every round behind this</a></div>
+  <p class="proof"></p>
+  <nav><a href="/coach.html">Season review</a><a href="/match.html">Analyse a match</a></nav>
+</section>
 <div id="left"><aside id="card" hidden></aside><aside id="story" aria-live="polite"></aside></div>
+<aside id="impact" hidden><h2>Who moved the round</h2><p>Points of win chance each player added or lost so far.</p><div id="table"></div></aside>
+<aside id="about" hidden><h2>What you are looking at</h2><p id="note"></p></aside>
 <footer id="foot">
-  <a id="back" href="/coach.html">Review</a>
-  <button id="play" aria-label="Play or pause">Pause</button>
+  <a id="back" href="/coach.html">Back to review</a>
+  <div id="steps"><button id="prev" aria-label="Previous moment">‹</button><button id="play">Pause</button><button id="next">Next moment ›</button></div>
   <div id="graph"><canvas id="curve"></canvas><div id="tip"></div></div>
-  <div id="modes"><button data-m="director" class="on">Director</button><button data-m="map">Map</button><button data-m="follow">Follow</button><button id="heat">Pro traffic</button></div>
+  <div id="modes"><button data-m="director">Action</button><button data-m="map">Whole map</button><i></i><button id="who" aria-expanded="false">Impact</button><button id="info" aria-expanded="false">About</button></div>
 </footer>
-<p id="note"></p>
-<div id="load"><b>Loading round</b></div>
+<div id="load"><b>Setting up the round</b></div>
 <script type="module" src="/src/main.js"></script>
 </body></html>

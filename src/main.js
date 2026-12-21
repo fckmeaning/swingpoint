@@ -1,13 +1,9 @@
-import '@fontsource/barlow-condensed/600.css'
-import '@fontsource/barlow-condensed/700.css'
-import '@fontsource/barlow/500.css'
-import '@fontsource/barlow/600.css'
+import '@fontsource-variable/overpass'
 import './style.css'
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, FXAAEffect, VignetteEffect, HueSaturationEffect, BrightnessContrastEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { loadWorld } from './world.js'
-import { turn } from './actors.js'
 import { loadBodies, Actor, at, cast } from './actors.js'
 import { makeAbilities } from './abilities.js'
 import { portraits } from './portraits.js'
@@ -15,6 +11,7 @@ import { makeHud } from './hud.js'
 
 const $ = s => document.querySelector(s)
 const q = new URLSearchParams(location.search), asked = /^\w+$/.test(q.get('round') ?? '') ? `/data/rounds/${q.get('round')}.json` : '/data/round.json'
+await document.fonts.load('800 40px "Overpass Variable"').catch(() => {})
 const R = await fetch(asked).then(r => r.json()).catch(() => { $('#load').replaceChildren(Object.assign(document.createElement('b'), { textContent: 'This round is not available in 3D' }), Object.assign(document.createElement('a'), { href: '/coach.html', textContent: 'Back to review' })); throw new Error('round not found') })
 $('#back').href = /^[\w-]+$/.test(q.get('match') ?? '') ? `/match.html?id=${q.get('match')}` : '/coach.html#' + (q.get('back') ?? '')
 const canvas = $('#view')
@@ -23,9 +20,8 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 renderer.toneMapping = THREE.NoToneMapping
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(0x10181d)
-scene.fog = new THREE.Fog(0x10181d, 70, 210)
-const camera = new THREE.PerspectiveCamera(38, 1, .3, 400)
+scene.background = new THREE.Color(0x202c2e)
+const camera = new THREE.PerspectiveCamera(38, 1, 1, 600)
 
 const heroes = cast(R.players)
 const [world, bodies, sky] = await Promise.all([loadWorld(R.map, renderer), loadBodies(Object.values(heroes)), new HDRLoader().loadAsync('/tex/sky.hdr')])
@@ -56,11 +52,8 @@ const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWri
 const beam = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, .5)
 const pool = (n, make) => Array.from({ length: n }, () => { const o = make(); o.visible = false; o.frustumCulled = false; scene.add(o); return o })
 const tracers = pool(16, () => new THREE.Mesh(beam, new THREE.MeshBasicMaterial({ ...additive })))
-const pillars = pool(10, () => new THREE.Mesh(new THREE.CylinderGeometry(.3, .45, 1, 24, 1, true).translate(0, .5, 0), new THREE.ShaderMaterial({
-  ...additive, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color() }, k: { value: 0 } },
-  vertexShader: 'varying float h; void main(){ h = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: 'varying float h; uniform vec3 c; uniform float k; void main(){ gl_FragColor = vec4(c * pow(1. - h, 2.5) * k * .8, 1.); }'
-})))
+// Who killed whom: a line that stays long enough to read, from the killer to where the victim fell.
+const links = pool(4, () => new THREE.Mesh(beam, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false })))
 // An earlier ability that covered the spot: an arc from where it was used to where the victim fell.
 const ARC = 40, arcs = pool(3, () => {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC * 6), 3)); g.setAttribute('along', new THREE.BufferAttribute(Float32Array.from({ length: ARC * 2 }, (_, i) => (i >> 1) / (ARC - 1)), 1))
@@ -71,15 +64,20 @@ const ARC = 40, arcs = pool(3, () => {
 })
 const ringGeo = new THREE.RingGeometry(.93, 1, 64).rotateX(-Math.PI / 2)
 const rings = pool(14, () => new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ ...additive, side: THREE.DoubleSide })))
-const feet = [...actors.values()].map(a => { const m = new THREE.Mesh(new THREE.RingGeometry(.4, .47, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...additive, color: a.color.clone().multiplyScalar(1.6) })); scene.add(m); return m })
+// Table tokens: a disc in the team colour with a pointer where the player looks, and a cross where one fell.
+const flat = pts => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))); return s }
+const tokenGeo = (() => { const ring = new THREE.Shape().absarc(0, 0, .62, 0, Math.PI * 2), hole = new THREE.Path().absarc(0, 0, .46, 0, Math.PI * 2); ring.holes.push(hole); return new THREE.ShapeGeometry([ring, flat([[-.26, -.66], [.26, -.66], [0, -1.08]])], 28).rotateX(-Math.PI / 2).rotateY(0) })()
+const crossGeo = (() => { const w = .11, L = .62, bar = a => flat([[-w, -L], [w, -L], [w, L], [-w, L]].map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)])); return new THREE.ShapeGeometry([bar(Math.PI / 4), bar(-Math.PI / 4)]).rotateX(-Math.PI / 2) })()
+const mark3 = (geo, color, opacity) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 })); m.visible = false; scene.add(m); return m }
+const feet = [...actors.values()].map(a => mark3(tokenGeo, HEX[a.info.team], .95)), crosses = [...actors.values()].map(a => mark3(crossGeo, HEX[a.info.team], .8))
 const TRAIL = 36
 const trails = [...actors.values()].map(a => {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3))
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3))
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 8), 4))
   const idx = []; for (let i = 0; i < TRAIL - 1; i++) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2)
   g.setIndex(idx)
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ ...additive, vertexColors: true, side: THREE.DoubleSide })); m.frustumCulled = false; scene.add(m); return m
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, vertexColors: true, side: THREE.DoubleSide })); m.frustumCulled = false; scene.add(m); return m
 })
 const spike = new THREE.Group()
 {
@@ -96,93 +94,92 @@ const shots = R.events.filter(e => (e.kind === 'damage' || e.kind === 'kill') &&
 const V = (a, y = 0) => new THREE.Vector3(a[0], a[1] + y, a[2])
 
 const abilities = makeAbilities(scene, R, HEX)
-const hud = makeHud({ R, casts: abilities.casts, faces: portraits(renderer, scene.environment, actors), us, them, usAtt, HEX, actors, beats, seek: t => { S.t = t; S.jump = true }, follow: id => { S.mode = 'follow'; S.who = id; S.jump = true; mark() } })
+const hud = makeHud({ R, casts: abilities.casts, faces: portraits(renderer, scene.environment, actors), us, them, usAtt, HEX, actors, beats, seek: t => { S.t = t; S.jump = true }, follow: id => { const same = S.mode === 'follow' && S.who === id; S.mode = same ? 'director' : 'follow'; S.who = id; mark() } })
 const END = R.end + 2.5
-const S = { t: 0, play: true, mode: 'director', who: kills[0]?.actor ?? [...actors.keys()][0], jump: true, orbit: 0, zoom: 1, rate: 1 }
+const S = { t: 0, play: true, mode: 'director', who: kills[0]?.actor ?? [...actors.keys()][0], jump: true, orbit: 0, zoom: 1, rate: 1, tilt: 0, intro: !q.has('t') && !q.has('round') && !q.has('mode') }
 if (q.has('t')) { S.t = +q.get('t') || 0; S.play = q.has('round') }
 if (q.has('mode')) S.mode = q.get('mode')
 if (q.has('who')) S.who = Object.keys(R.players).find(id => R.players[id].name === q.get('who')) ?? S.who
 const mark = () => { document.querySelectorAll('#modes [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode)); hud.profile(S.mode === 'follow' ? S.who : null) }
-document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => { S.mode = b.dataset.m; S.jump = true; mark() })
-$('#heat').onclick = e => { world.heat(world.heatOn ? 0 : 1); e.target.classList.toggle('on', !!world.heatOn) }
+document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => { S.mode = b.dataset.m; S.orbit = S.tilt = 0; S.zoom = 1; mark() })
+for (const [b, panel] of [['#who', '#impact'], ['#info', '#about']]) $(b).onclick = () => { const open = $(panel).hidden
+  for (const [x, y] of [['#who', '#impact'], ['#info', '#about']]) { const on = open && x === b; $(y).hidden = !on; $(x).classList.toggle('on', on); $(x).setAttribute('aria-expanded', on) } }
+// One step at a time through what decided the round: this is how a coach reads it.
+const LEAD = 2.6, step = d => { const list = beats.filter((b, i) => !i || b.t - beats[i - 1].t > 1.2).map(b => Math.max(0, b.t - LEAD)), t = S.t; const to = d > 0 ? list.find(x => x > t + .05) : list.findLast(x => x < t - 1.5); S.t = to ?? (d > 0 ? R.end : 0); S.jump = true; if (S.mode === 'map') { S.mode = 'director'; mark() } if (!S.play) toggle() }
+$('#next').onclick = () => step(1); $('#prev').onclick = () => step(-1)
 const toggle = () => { if (S.t >= END) { S.t = 0; S.jump = true } S.play = !S.play; $('#play').textContent = S.play ? 'Pause' : 'Play' }
 $('#play').onclick = toggle
 addEventListener('keydown', e => {
   if (e.target.tagName === 'BUTTON' && e.code === 'Space') return
   if (e.code === 'Space') { e.preventDefault(); toggle() }
-  if (e.code === 'ArrowRight') { S.t = Math.min(END, S.t + 5); S.jump = true }
-  if (e.code === 'ArrowLeft') { S.t = Math.max(0, S.t - 5); S.jump = true }
+  if (S.intro) return
+  if (e.code === 'ArrowRight') step(1)
+  if (e.code === 'ArrowLeft') step(-1)
 })
 let drag = null
 canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId) }
-canvas.onpointermove = e => { if (!drag) return; S.orbit -= (e.clientX - drag[0]) * .005; drag = [e.clientX, e.clientY] }
+canvas.onpointermove = e => { if (!drag) return; S.orbit -= (e.clientX - drag[0]) * .005; S.tilt += (e.clientY - drag[1]) * .004; drag = [e.clientX, e.clientY] }
 canvas.onpointerup = canvas.onpointercancel = () => { drag = null }
 canvas.onwheel = e => { S.zoom = THREE.MathUtils.clamp(S.zoom * Math.exp(e.deltaY * .001), .45, 2) }
+// Opening screen: one finding about the team, over a round that shows it. The number comes from the season data, never from here.
+if (S.intro) {
+  const H = await fetch('/data/headline.json').then(r => r.ok ? r.json() : null).catch(() => null), pc = v => Math.round(v * 100) + '%'
+  const low = Math.min(...R.curve.map(([, p]) => R.winner === R.att ? p : 1 - p)), line = `${R.teams[R.winner]} win this round from ${Math.max(1, Math.round(low * 100))}%.`
+  $('#intro h1').textContent = H ? `Last one alive on defence, ${H.team} win ${pc(H.won)}. The odds say ${pc(H.odds)}.` : line
+  $('#intro .lead').textContent = H ? `${line} See the moments that turned it, and how much each one was worth.` : 'See the moments that turned it, and how much each one was worth.'
+  $('#intro .proof').textContent = H ? `${H.rounds} rounds, ${H.matches} matches. Gain over the odds: ${(100 * (H.gain - H.half)).toFixed(0)} to ${(100 * (H.gain + H.half)).toFixed(0)} rounds per 100, 95% range.` : ''
+  if (H) $('#more').href = '/coach.html#team=79&focus=' + encodeURIComponent(`${H.what}|${H.side}`)
+  $('#intro').hidden = false; document.body.classList.add('intro')
+  S.t = S.from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
+  $('#watch').onclick = () => { S.intro = false; $('#intro').hidden = true; document.body.classList.remove('intro'); S.t = Math.max(0, (kills[0]?.t ?? 4) - 5); S.jump = S.play = true; $('#play').textContent = 'Pause'; fit(); $('#next').focus({ preventScroll: true }) }
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) S.play = false
+}
 mark(); $('#play').textContent = S.play ? 'Pause' : 'Play'
 
 // ---- camera: every mode gives a target and an offset; one spring moves between them
-const look = new THREE.Vector3(), eye = new THREE.Vector3(), goalLook = new THREE.Vector3(), goalEye = new THREE.Vector3(), off = new THREE.Vector3()
-const mapSpan = Math.max(world.spec.high[0] - world.spec.low[0], world.spec.high[2] - world.spec.low[2])
-const mid = new THREE.Vector3((world.spec.high[0] + world.spec.low[0]) / 2, 0, (world.spec.high[2] + world.spec.low[2]) / 2)
-function centre(out) {
-  let n = 0; out.set(0, 0, 0)
-  for (const a of actors.values()) if (!a.dead) { out.add(a.pos); n++ }
-  return n ? out.divideScalar(n) : out.copy(mid)
+const look = new THREE.Vector3(), eye = new THREE.Vector3(), goalLook = new THREE.Vector3(), goalEye = new THREE.Vector3()
+// The table never spins on its own: the map lies as on the review page, left is always left.
+const BASE = .16, tanV = () => Math.tan(camera.fov * Math.PI / 360), right = new THREE.Vector3(), upward = new THREE.Vector3(), back = new THREE.Vector3(), rel = new THREE.Vector3()
+function axes(yaw, pitch) { back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); right.set(Math.cos(yaw), 0, -Math.sin(yaw)); upward.crossVectors(back, right) }
+// Looks at the middle of the points from just far enough to keep all of them clear of the panels.
+function frameOn(points, yaw, pitch, least) {
+  axes(yaw, pitch); let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, e = 0
+  for (const p of points) { const x = p.dot(right), y = p.dot(upward); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); e += p.dot(back) / points.length }
+  goalLook.copy(right).multiplyScalar((a + b) / 2).addScaledVector(upward, (c + d) / 2).addScaledVector(back, e)
+  const wide = S.mode === 'map', ty = tanV() * (wide ? .72 : .56), tx = tanV() * camera.aspect * (wide ? .84 : innerWidth > 900 ? .62 : .8); let D = least
+  for (const p of points) { rel.subVectors(p, goalLook); D = Math.max(D, rel.dot(back) + Math.max(Math.abs(rel.dot(right)) / tx, Math.abs(rel.dot(upward)) / ty)) }
+  if (S.intro && innerWidth > 800) goalLook.addScaledVector(right, -D * tanV() * camera.aspect * .3) // the note covers the left
+  if (innerWidth <= 800) goalLook.addScaledVector(upward, -D * tanV() * (S.intro ? .42 : .12))
+  return D
 }
-// One clear angle per key moment, found once: both people visible, walls out of the way.
+// One clear angle per key moment, found once: both people in sight, turned from the usual view no more than needed.
 const ray = new THREE.Raycaster(); world.group.updateMatrixWorld(true)
 for (const e of beats) {
-  const A = V(e.apos || e.bpos), B = V(e.bpos || e.apos), d = A.distanceTo(B), m = A.clone().lerp(B, .5); m.y += 1
-  const yaw = d > .5 ? Math.atan2(A.x - B.x, A.z - B.z) : .6, dist = Math.max(8.5, d * 1.15 + 5)
-  let best = null
-  for (const pitch of [.6, .8, 1.02]) for (const turnBy of [.62, -.62, 1.15, -1.15, .2, 1.9, -1.9, 2.6, -2.6]) {
-    const y = yaw + turnBy, from = new THREE.Vector3(Math.sin(y) * Math.cos(pitch), Math.sin(pitch), Math.cos(y) * Math.cos(pitch)).multiplyScalar(dist).add(m)
-    let seen = 0
+  const A = V(e.apos || e.bpos), B = V(e.bpos || e.apos); let best = null
+  e.spots = [A, B].flatMap(p => [p, p.clone().setY(p.y + 1.9)])
+  for (const pitch of [.8, .98, 1.16]) for (const turnBy of [0, .35, -.35, .7, -.7]) {
+    const D = frameOn(e.spots, BASE + turnBy, pitch, 15), from = goalLook.clone().addScaledVector(back, D); let seen = 0
     for (const p of [A, B]) for (const h of [.35, 1.5]) { const to = p.clone(); to.y += h; const L = to.distanceTo(from); ray.set(from, to.sub(from).normalize()); ray.far = L - .15; if (!ray.intersectObject(world.walls).length) seen++ }
-    const score = seen - Math.abs(turnBy) * .15 - pitch * .3
-    if (!best || score > best.score) best = { score, seen, yaw: y, pitch, dist }
+    const score = seen - Math.abs(turnBy) * .8 - pitch * .5
+    if (!best || score > best.score) best = { score, yaw: BASE + turnBy, pitch }
   }
   e.cam = best
 }
-// Follow view: stay behind the player, but swing round or climb as soon as a wall would come between.
-const F = { turn: 0, pitch: .62, yaw: 0, next: 0, who: null }, from = new THREE.Vector3(), chest = new THREE.Vector3()
-function behind(a, now) {
-  if (F.who !== a.id || S.jump) { F.yaw = a.yaw + Math.PI; F.turn = 0; F.next = 0; F.who = a.id }
-  F.yaw += turn(a.yaw + Math.PI - F.yaw) * .02
-  if (now < F.next) return
-  F.next = now + 180
-  let best = null
-  for (const pitch of [.5, .72, .95, 1.2]) for (const t of [0, .45, -.45, .9, -.9, 1.5, -1.5, 2.3, -2.3, Math.PI]) {
-    const y = F.yaw + t + S.orbit; from.set(Math.sin(y) * Math.cos(pitch), Math.sin(pitch), Math.cos(y) * Math.cos(pitch)).multiplyScalar(8.5 * S.zoom).add(a.pos); from.y += 1.2
-    let seen = 0
-    for (const h of [.35, 1, 1.75]) { chest.copy(a.pos); chest.y += h; if (!world.hidden(from, chest)) seen++ }
-    const score = seen * 1.2 - Math.abs(t) * .35 - pitch * .6 + (Math.abs(t - F.turn) < .01 && Math.abs(pitch - F.pitch) < .01 ? .5 : 0)
-    if (!best || score > best.score) best = { score, t, pitch }
-  }
-  F.turn = best.t; F.pitch = best.pitch
-}
 const onSpot = (e, at) => [e.actor, e.target].some(id => { const a = actors.get(id); return a && !a.dead && a.pos.distanceTo(at) < 7 })
+const heads = Array.from({ length: 24 }, () => new THREE.Vector3())
 function shot(t) {
-  const b = beats.find(e => e.t > t - 1.3)
-  const set = (yaw, pitch, dist) => { yaw += S.orbit; off.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist * S.zoom) }
-  let speed = 2.2
-  if (S.mode === 'map') { goalLook.copy(mid); goalLook.x += innerWidth > 900 ? 7 : 0; set(.35, 1.02, mapSpan * 1.42) }
-  else if (S.mode === 'follow') {
-    const a = actors.get(S.who); goalLook.copy(a.pos); goalLook.y += 1.2; behind(a, performance.now()); set(F.yaw + F.turn, F.pitch, 8.5); speed = 4
-  } else if (b && b.t - t < 3.2 && (b.t - t < .25 || onSpot(b, V(b.bpos || b.apos)) || onSpot(b, V(b.apos || b.bpos)))) { // not before somebody is there
-    const A = V(b.apos || b.bpos), B = V(b.bpos || b.apos)
-    goalLook.lerpVectors(A, B, .5); goalLook.y += 1
-    set(b.cam.yaw, b.cam.pitch, b.cam.dist); speed = 3.4
-  } else { // between duels: frame the people around whatever happens next, abilities included
-    const n = acts.find(e => e.t > t - 1.6), p = n && V(n.bpos || n.apos || n.cast)
-    if (p) { let k = 1, r = 5; goalLook.copy(p); const near = a => !a.dead && (a.pos.distanceTo(p) < 15 || a.id === n.actor && a.pos.distanceTo(p) < 45)
-      for (const a of actors.values()) if (near(a)) { goalLook.add(a.pos); k++ }
-      goalLook.divideScalar(k); for (const a of actors.values()) if (near(a)) r = Math.max(r, a.pos.distanceTo(goalLook))
-      r = Math.max(r, p.distanceTo(goalLook)); goalLook.y += 1; set(.35 + t * .012, .86, 13 + r * 1.55) }
-    else { centre(goalLook); set(.35 + t * .012, .88, 40) }
+  const b = beats.find(e => e.t > t - 1.6), aim = (points, yaw, pitch, least) => { const y = yaw + S.orbit, p = THREE.MathUtils.clamp(pitch + S.tilt, .35, 1.5), D = frameOn(points, y, p, least); goalEye.copy(goalLook).addScaledVector(back, D * S.zoom) }
+  let speed = 2.2, n = 0; const put = p => { if (n < 23) { heads[n++].copy(p); heads[n++].copy(p).y += 1.9 } }
+  if (S.mode === 'map') aim(world.outline, BASE, 1.12, 40)
+  else if (S.mode === 'follow') { put(actors.get(S.who).pos); aim(heads.slice(0, n), BASE, .86, 17); speed = 4 }
+  else if (b && b.t - t < 3.2 && (b.t - t < .25 || onSpot(b, V(b.bpos || b.apos)) || onSpot(b, V(b.apos || b.bpos)))) { aim(b.spots, b.cam.yaw, b.cam.pitch, 15); speed = 3 } // not before somebody is there
+  else { // between duels: the people around whatever happens next, abilities included
+    const next = acts.find(e => e.t > t - 1.6), p = next && V(next.bpos || next.apos || next.cast)
+    if (p) { put(p); for (const a of actors.values()) if (!a.dead && (a.pos.distanceTo(p) < 15 || a.id === next.actor && a.pos.distanceTo(p) < 45)) put(a.pos) }
+    else for (const a of actors.values()) if (!a.dead) put(a.pos)
+    if (n) aim(heads.slice(0, n), BASE, .98, 24); else aim(world.outline, BASE, 1.12, 40)
   }
-  goalEye.copy(goalLook).add(off)
-  if (S.mode === 'director' && look.distanceTo(goalLook) > 26) S.cut = true // too far to fly: cut, as a broadcast does
+  if (S.mode === 'director' && look.distanceTo(goalLook) > 34) S.cut = true // too far to fly: cut, as a broadcast does
   return speed
 }
 
@@ -204,7 +201,7 @@ function setLight(v) {
 }
 { const g = renderer.getContext(), d = g.getExtension('WEBGL_debug_renderer_info'), name = d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''
   setLight(q.get('quality') ? q.get('quality') === 'light' : /Intel|UHD|Iris|Mali|Adreno|PowerVR|SwiftShader/i.test(name) && !/Arc/i.test(name)) }
-let scale = 1
+let scale = 1, pace = 0, full = 0, floorAt = 0, keepUntil = 0
 function fit() {
   const w = innerWidth, h = innerHeight
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * scale)
@@ -226,17 +223,18 @@ function effects(t) {
     m.material.color.copy(white).multiplyScalar(5) }
   for (; n < tracers.length; n++) tracers[n].visible = false
   n = 0
-  for (const e of kills) { const a = t - e.t; if (a < 0 || a > 2.2 || !e.bpos || n >= pillars.length) continue
-    const m = pillars[n++], k = Math.exp(-a * 1.7); m.visible = true; m.position.copy(V(e.bpos)); m.scale.set(1 + a * .5, 2.5 + Math.abs(e.d) * 26, 1 + a * .5)
-    m.material.uniforms.c.value.set(HEX[R.players[e.actor].team]); m.material.uniforms.k.value = k }
-  for (; n < pillars.length; n++) pillars[n].visible = false
+  for (const e of kills) { const a = t - e.t; if (a < 0 || a > 2 || !e.bpos || !e.apos || n >= links.length) continue
+    const m = links[n++]; m.visible = true; m.position.copy(V(e.apos, 1.3)); tmp.copy(V(e.bpos, 1)); m.lookAt(tmp); m.scale.set(.045, .045, m.position.distanceTo(tmp) * Math.min(1, a * 9))
+    m.material.color.set(HEX[R.players[e.actor].team]); m.material.opacity = Math.min(1, (2 - a) * 2) }
+  for (; n < links.length; n++) links[n].visible = false
   n = 0
   if (plant && t >= plant.t && (!defuse || t < defuse.t + .2) && n < rings.length) {
-    const a = (t - plant.t) % 1, m = rings[n++]; m.visible = true; m.position.copy(V(plant.apos, .07)); m.scale.setScalar(.3 + a * 3.2); m.material.color.set(0xffc23a).multiplyScalar(1.6 * (1 - a)) }
+    const a = (t - plant.t) % 1, m = rings[n++]; m.visible = true; m.position.copy(V(plant.apos, .07)); m.scale.setScalar(.3 + a * 1.7); m.material.color.set(0xffc23a).multiplyScalar(1.6 * (1 - a)) }
   for (; n < rings.length; n++) rings[n].visible = false
   n = 0
   const linked = kills.findLast(e => e.setup && t >= e.t - .6 && t < e.t + 1.8)
-  for (const [, , , , from] of linked?.setup ?? []) { if (n >= arcs.length) break
+  for (const [, , , , from] of (linked?.setup ?? []).slice(0, 1)) // the latest one only: more lines hide the duel
+    { if (n >= arcs.length) break
     const m = arcs[n++], A = V(from, 1.3), B = V(linked.bpos, 1), p = m.geometry.attributes.position, mid = A.clone().lerp(B, .5); mid.y += 1.5 + A.distanceTo(B) * .22
     const sideways = tmp2.set(B.z - A.z, 0, A.x - B.x).normalize().multiplyScalar(.05)
     for (let i = 0; i < ARC; i++) { const u = i / (ARC - 1), a = (1 - u) ** 2, b = 2 * u * (1 - u), c = u * u
@@ -252,6 +250,7 @@ function effects(t) {
     world.wave(p[0], p[2], e.t, Math.min(1.6, .25 + Math.abs(e.d) * 3.4), new THREE.Color(HEX[up])); lastWave = w }
 }
 function paths(t) {
+  const far = THREE.MathUtils.clamp(camera.position.distanceTo(look) * .022, 1, 3.4) // seen from high up the tokens grow, as counters on a map do
   const trailWidth = THREE.MathUtils.clamp(camera.position.distanceTo(look) * .0016, .016, .09)
   let i = 0
   for (const a of actors.values()) {
@@ -263,11 +262,11 @@ function paths(t) {
         const x = A[1] + (B[1] - A[1]) * f, y = A[2] + (B[2] - A[2]) * f + .05, z = A[3] + (B[3] - A[3]) * f, dx = B[1] - A[1], dz = B[3] - A[3], L = Math.hypot(dx, dz) || 1, w = trailWidth
         p.set([x - dz / L * w, y, z + dx / L * w, x + dz / L * w, y, z - dx / L * w], k * 6)
         const sure = Math.max(A[4], B[4], B[0] - A[0]) > 1.5 ? .22 : 1, v = (1 - k / TRAIL) ** 1.6 * .9 * sure
-        for (const o of [0, 3]) c.set([a.color.r * v, a.color.g * v, a.color.b * v], k * 6 + o)
+        for (const o of [0, 4]) c.set([a.color.r * 1.6, a.color.g * 1.6, a.color.b * 1.6, v], k * 8 + o)
       }
       g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true
     }
-    const r = feet[i++]; r.visible = !a.dead; r.position.copy(a.pos); r.position.y += .04
+    const x = crosses[i], r = feet[i++]; r.visible = !a.dead; x.visible = a.dead; r.position.copy(a.pos); r.position.y += .05; r.rotation.y = a.yaw; x.position.copy(r.position); r.scale.setScalar(far); x.scale.setScalar(far)
   }
 }
 
@@ -286,12 +285,12 @@ function frame(now) {
   S.rate += (want - S.rate) * Math.min(1, real * 9)
   const dt = S.play ? real * S.rate : 0
   S.t = Math.min(END, S.t + dt)
+  if (S.intro && S.t >= END - .1) { S.t = S.from; S.jump = true }
   if (S.t >= END && S.play) { S.play = false; $('#play').textContent = 'Replay' }
   const t = S.t
   for (const a of actors.values()) a.update(t, S.jump ? 9 : dt, a.pos.distanceToSquared(camera.position) < 900)
   view.setFromProjectionMatrix(mview.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
   for (const a of actors.values()) { ball.center.copy(a.pos); ball.center.y += 1; a.root.visible = S.jump || view.intersectsSphere(ball) } // margin covers the shadow
-  const haze = S.mode === 'map' ? 4 : 1; scene.fog.near = 70 * haze; scene.fog.far = 210 * haze
   const sp = shot(t), k = S.jump || S.cut ? 1 : 1 - Math.exp(-real * sp)
   S.cut = false; look.lerp(goalLook, k); eye.lerp(goalEye, k)
   camera.position.copy(eye); camera.lookAt(look)
@@ -304,11 +303,13 @@ function frame(now) {
   // Resolution gives way before smoothness does.
   age += real
   if (age < 1.5 || q.has('fixed')) return // loading hiccups say nothing about the machine
-  slow = real > 1 / 54 ? slow + 1 : Math.max(0, slow - .25)
+  slow = real > 1 / 54 ? slow + 1 : Math.max(0, slow - .25); pace = pace ? pace + (real - pace) * .04 : real
   easy = performance.now() - began < 8 && real < 1 / 54 ? easy + real : 0
   if (easy > 2.5 && scale < 1 && now > noRaiseUntil) { scale = Math.min(1, scale + .1); easy = 0; noRaiseUntil = now + 2500; fit() }
   if (slow > 30 && !light && document.visibilityState === 'visible') { setLight(true); slow = 0 }
-  if (slow > 30 && scale > .6 && document.visibilityState === 'visible') { scale = Math.max(.6, scale - .1); slow = 0; noRaiseUntil = now + patience; patience *= 3; fit() }
+  // A browser saving battery holds 30 frames a second whatever we draw: if fewer pixels bought nothing, give the sharpness back.
+  if (floorAt && now > floorAt + 2500) { if (scale < .65 && pace > full * .85) { scale = 1; keepUntil = now + 60000; noRaiseUntil = 0; fit() } floorAt = 0 }
+  if (slow > 30 && scale > .6 && now > keepUntil && document.visibilityState === 'visible') { if (scale === 1) full = pace; if (scale < .75) floorAt = now; scale = Math.max(.6, scale - .1); slow = 0; noRaiseUntil = now + patience; patience *= 3; fit() }
 }
 for (const a of actors.values()) a.update(S.t, 9, true)
 await renderer.compileAsync(scene, camera)
