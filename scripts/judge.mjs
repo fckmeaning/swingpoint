@@ -57,10 +57,35 @@ await visit('3d_active', '/?t=24&mode=director', { width: 1440, height: 900 }, a
     map: await p.evaluate(() => window.__replay.R.map),
     badgeOverlaps: await p.evaluate(() => {
       const vis = s => [...document.querySelectorAll(s)].filter(e => e.style.display !== 'none' && !e.hidden && getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
-      const badges = vis('[data-util-badge]'), others = vis('.tag, .call, .pop, #top > *, #foot > *, #story, #card, #impact, #about')
+      const badges = vis('[data-util-badge]'), others = vis('.tag, .call, .pop, #demo, #top > *, #foot > *, #story, #card, #impact, #about')
       const cross = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2
       let n = 0
       badges.forEach((b, i) => { for (const o of [...badges.slice(i + 1), ...others]) if (cross(b, o)) n++ })
+      return n
+    }),
+  }
+})
+
+await visit('3d_map', '/?t=24&mode=map', { width: 1440, height: 900 }, async p => {
+  await p.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
+  await p.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('#load')).opacity) < 0.02, null, { timeout: 5000 }).catch(() => {})
+  await p.evaluate(() => { window.__replay.S.play = false; window.__replay.seek(24) })
+  await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))))
+  await p.waitForTimeout(250)
+  return {
+    badgeOverlaps: await p.evaluate(() => {
+      const vis = s => [...document.querySelectorAll(s)].filter(e => e.style.display !== 'none' && !e.hidden && getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
+      const badges = vis('[data-util-badge]'), others = vis('.tag, .call, .pop, #demo, #top > *, #foot > *, #story, #card, #impact, #about')
+      const cross = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2
+      let n = 0
+      badges.forEach((b, i) => { for (const o of [...badges.slice(i + 1), ...others]) if (cross(b, o)) n++ })
+      return n
+    }),
+    tagOverlaps: await p.evaluate(() => {
+      const tags = [...document.querySelectorAll('.tag')].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect())
+      const cross = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2
+      let n = 0
+      tags.forEach((a, i) => { for (const b of tags.slice(i + 1)) if (cross(a, b)) n++ })
       return n
     }),
   }
@@ -109,7 +134,7 @@ console.log(JSON.stringify(findings, null, 2))
 await browser.close()
 await server.stop()
 
-const hardFails = findings.filter(f => (f.errors?.length || 0) > 0 || (f.overflow || 0) > 1 || (f.brokenImgs?.length || 0) > 0 || (f.badgeOverlaps || 0) > 0)
+const hardFails = findings.filter(f => (f.errors?.length || 0) > 0 || (f.overflow || 0) > 1 || (f.brokenImgs?.length || 0) > 0 || (f.badgeOverlaps || 0) > 0 || (f.tagOverlaps || 0) > 0)
 if (hardFails.length) {
   console.error('JUDGE AUDIT FAILURES:', hardFails.length)
   process.exit(1)

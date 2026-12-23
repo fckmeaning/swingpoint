@@ -26,10 +26,11 @@ const look = () => {
   if (n) out.push(n + ' names overlap')
   const badges = [...document.querySelectorAll('[data-util-badge]')].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
   const calls = [...document.querySelectorAll('.call, .pop')].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
+  const demo = [...document.querySelectorAll('#demo')].filter(e => !e.hidden && getComputedStyle(e).display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
   let badgeHits = 0
   badges.forEach((q, i) => {
     if (q.left < -1 || q.top < -1 || q.right > innerWidth + 1 || q.bottom > innerHeight + 1) badgeHits++
-    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...box.map(([, r]) => r)]) {
+    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...demo, ...box.map(([, r]) => r)]) {
       const [x, y] = cross(q, w); if (x > 2 && y > 2) badgeHits++
     }
   })
@@ -44,7 +45,7 @@ async function run([width, height]) {
   await p.goto(`${server.url}/?t=2&mode=director`)
   await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
   const firstPlayer = await p.evaluate(() => Object.values(window.__replay.R.players)[0]?.name || '')
-  for (const mode of ['director', ...(firstPlayer ? [`follow&who=${encodeURIComponent(firstPlayer)}`] : [])]) {
+  for (const mode of ['director', 'map', ...(firstPlayer ? [`follow&who=${encodeURIComponent(firstPlayer)}`] : [])]) {
     await p.goto(`${server.url}/?t=2&mode=${mode}`)
     await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
     const end = await p.evaluate(() => window.__replay.R.end)
