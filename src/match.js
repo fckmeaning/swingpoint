@@ -1,21 +1,26 @@
 // One match: drop a file, get its review, and line up your own recording with it.
 import '@fontsource-variable/overpass'
 import './coach.css'
+import './demo.css'
+import { DEMO, homeTeam } from './home.js'
 import { tabs } from './tabs.js'
+import { NAME } from './words.js'
 
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
 const svg = (t, a, x) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (x !== undefined) e.textContent = x; return e }
 const $ = s => document.querySelector(s), nice = s => s ? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ') : '', pct = x => Math.round(x * 100) + '%'
 const signed = (x, d = 0) => (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(d), clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-const id = new URLSearchParams(location.search).get('id')
+const matches = () => fetch('/data/matches/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
+const id = new URLSearchParams(location.search).get('id') ?? (DEMO ? (await matches()).at(-1)?.id : null) // the demo opens its finished review
 if (id && /^[\w-]{1,40}$/.test(id)) review(id); else begin()
 
 // ---------- adding a match ----------
 async function begin() {
   $('#start').hidden = false; $('#new').setAttribute('aria-current', 'page')
-  const list = await fetch('/data/matches/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
+  const list = await matches()
   $('#old').replaceChildren(...list.length ? list.slice().reverse().map(m => { const a = el('a', 'old', m.teams.join(' vs ')); a.href = `?id=${m.id}`; a.append(el('span', '', `${m.date}, ${m.maps.map(nice).join(', ')}, ${m.rounds} rounds`)); return a }) : [el('p', 'empty', 'None yet. The first one you add appears here.')])
   const drop = $('#drop'), input = $('#file')
+  if (DEMO) { drop.hidden = $('#start .sub').hidden = true; return } // a hosted demo has no analysis service
   let busy = false
   const say = (x, share) => { $('#job').hidden = false; $('#job p').textContent = x; $('#job progress').value = share }
   const fail = x => { busy = false; $('#job').hidden = true; $('#problem').hidden = false; $('#problem').textContent = x }
@@ -40,16 +45,14 @@ async function begin() {
 }
 
 // ---------- the review ----------
-const WHAT = { rush: 'On a plant area within 20 s', split_hit: 'Area hit from two sides', readable_20: 'Target readable at 20 s', empty_site_15: 'A plant area left empty at 15 s', first_death_alone: 'First player lost is far from everyone', dry_contact: 'First fight without any ability', dry_defence: 'First fight without any ability', grouped_25: 'Four or more together at 25 s', spread_25: 'Nobody grouped at 25 s', stack_25: 'Three or more defenders together at 25 s', late_start: 'No fight before 45 s',
-  spread_when_up: 'Spread out when a player ahead', grouped_when_down: 'Tight together when a player behind', few_at_plant: 'Two or fewer around the planter', leave_site: 'Off the site 8 s after the plant', retake_alone: 'First retake fight taken alone', dry_retake: 'First retake fight without any ability' }
 const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bombExploded: 'with the spike', timeExpired: 'on time' }
 async function review(id) {
   const M = await fetch(`/data/matches/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
-  if (!M) { $('#scope').textContent = 'This match is not here. Add its file below.'; return begin() }
+  if (!M) { $('#scope').textContent = DEMO ? 'This match is not in the demo. Choose one below.' : 'This match is not here. Add its file below.'; return begin() }
   tabs($('#evidence')); $('#report').hidden = false
   const T = Object.keys(M.teams), P = M.players, by = new Map(M.rounds.map(r => [r.id, r])), who = p => P[p]?.[0] ?? 'Unknown'
   const wins = t => M.games.filter(g => g.score[t] > g.score[T.find(x => x !== t)]).length
-  let us = T.includes('79') ? '79' : T.includes('3429') ? '3429' : T[0], pick = null
+  let us = homeTeam(T, M.home) ?? T[0], pick = null
   const them = () => T.find(t => t !== us), color = t => t === us ? 'var(--us)' : 'var(--lo)', mapNo = r => M.games.find(g => g.id === r.game)
   const of = (r, p) => us === r.att ? p : 1 - p
 
@@ -115,7 +118,7 @@ async function review(id) {
       ;[[who(p)], [M.teams[P[p][1]], 'hide'], [s.k], [s.d], [s.a], [f(s.net)], [bar, 'ci'], [f(s.duel), 'hide'], [f(s.support), 'hide'], [f(s.spike), 'hide'], [f(s.death), 'hide']].forEach(([x, c]) => { const td = el('td', c); td.append(x); tr.append(td) }); body.append(tr) }
     $('#people').replaceChildren(tab)
     const H = M.habits.filter(x => x.team === us && x.n >= 5).sort((a, b) => Math.abs(b.yes - b.usual) - Math.abs(a.yes - a.usual))
-    $('#habits').replaceChildren(...H.slice(0, 8).map(x => { const r = x.where.length && by.get((x.where.find(w => by.get(w[0]).winner !== us) ?? x.where[0])[0]), t = r && x.where.find(w => w[0] === r.id)[1], head = `${WHAT[x.what]}, ${x.side === 'att' ? 'attack' : 'defence'}`, sub = `${x.yes} of ${x.n} rounds, usual is about ${Math.round(x.usual)}${r ? `. Example: ${place(r)}` : ''}`
+    $('#habits').replaceChildren(...H.slice(0, 8).map(x => { const r = x.where.length && by.get((x.where.find(w => by.get(w[0]).winner !== us) ?? x.where[0])[0]), t = r && x.where.find(w => w[0] === r.id)[1], head = `${NAME[x.what] ?? x.what}, ${x.side === 'att' ? 'attack' : 'defence'}`, sub = `${x.yes} of ${x.n} rounds, usual is about ${Math.round(x.usual)}${r ? `. Example: ${place(r)}` : ''}`
       return r ? moment(r, t, String(x.yes), head, sub) : (() => { const m = el('div', 'm'), p = el('p', '', head); p.append(el('span', '', sub)); m.append(el('b', 'n', '0'), p); return m })() }))
     round(pick ?? lost[0] ?? M.rounds[0])
   }

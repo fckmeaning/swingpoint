@@ -1,6 +1,7 @@
 // Broadcast layer: win chance, what just changed it and why, and the running swing table.
 import * as THREE from 'three'
 import { at } from './actors.js'
+import { DEMO } from './home.js'
 
 const $ = s => document.querySelector(s)
 const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -16,7 +17,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   const name = id => R.players[id]?.name ?? '?'
   const men = new Map()
   for (const [box, id] of [['#ta', us], ['#tb', them]]) { $(box + ' .name').textContent = R.teams[id]; $(box + ' .role').textContent = id === R.att ? 'attacking' : 'defending' }
-  $('#note').textContent = `${nice(R.map)}, round ${R.round}, ${R.date}. A model of the map built from where professionals walk, with the walls cut low so you can see over them. Lighter floor means busier paths. Numbers mark plant areas. A pointer shows where a player looks, a cross where one fell. Positions between samples are filled in, and a dashed ring is an estimated landing spot. This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.`
+  $('#note').textContent = `${nice(R.map)}, round ${R.round}, ${R.date}. ${DEMO ? 'An invented map' : 'A model of the map built from where professionals walk'}, with the walls cut low so you can see over them. Lighter floor means busier paths. Numbers mark plant areas. A pointer shows where a player looks, a cross where one fell. Positions between samples are filled in, and a dashed ring is an estimated landing spot. This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.`
 
   const rows = new Map(), table = $('#table')
   for (const [id, p] of Object.entries(R.players)) {

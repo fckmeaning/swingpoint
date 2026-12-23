@@ -8,6 +8,7 @@
 </header>
 <main id="start" hidden>
   <section>
+    <p data-demo>This demo shows a finished review. To analyse your own GRID match file, install Swingpoint on your computer: the file never leaves it.</p>
     <label id="drop" for="file"><b>Drop a match file here</b><span>GRID match file, .jsonl or .jsonl.zst. Add its ability positions file too if you have one.</span><input type="file" id="file" multiple accept=".jsonl,.zst,.json"></label>
     <div id="job" role="status" aria-live="polite" hidden><p></p><progress max="1" value="0"></progress></div>
     <p id="problem" role="alert" hidden></p>
@@ -32,6 +33,6 @@
   <div role="tabpanel" id="usual" data-tab="Habits"><h3>Habits in this match</h3><p class="sub">Times it happened, next to what is usual for top teams on these maps. One match is too short to prove a habit, so read it as a reason to look.</p><div id="habits"></div></div>
   </section>
 </main>
-<footer><p>Win chances come from a model trained on pro rounds. This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.</p></footer>
+<footer><p><span data-real>Win chances come from a model trained on pro rounds.</span><span data-demo>Everything here is invented to show how the tool works. No real team, player or match is in it.</span> This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.</p></footer>
 <script type="module" src="/src/match.js"></script>
 </body></html>

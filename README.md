@@ -14,6 +14,17 @@ Work in progress for Sky's The Limit 2026, the Cloud9 x JetBrains hackathon, Cat
 
 The data belongs to GRID, Riot Games and Cloud9, and its licence does not allow it to be published. This repository has no match files, no maps or tables built from them, and no trained models. Registered participants build all of that locally from the official starter repository.
 
+## Try the demo
+
+The demo runs on invented teams, players and matches, so it needs only Node.js 22 or newer: no Python and no match data.
+
+```
+npm ci
+npm run demo
+```
+
+Open http://localhost:5190/. `npm run build:demo` makes a copy in `dist/` that any static host can serve from the root of a domain.
+
 ## Set up
 
 You need Node.js 22 or newer, Python 3.12 and access to the hackathon data. The commands are for Windows; on Linux and macOS use `.venv/bin/python`.
@@ -72,6 +83,8 @@ These are associations, not proof of cause. Rating weights are a stated choice, 
 - One match is too short to prove a habit. The match review says so.
 
 ## Checks
+
+`npm run check:leak` fails if match data, or anything built from it, is in `dist/`, in the demo folder or tracked by git. Every build leaves `public/data/` out and runs the same check on itself.
 
 `scripts/` drives the real pages in Microsoft Edge: `intro.mjs`, `coach.mjs`, `match.mjs`, `layout.mjs`, `framing.mjs` and `perf.mjs`. They need the dev server running and the data built.
 

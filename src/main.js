@@ -1,5 +1,8 @@
 import '@fontsource-variable/overpass'
 import './style.css'
+import './demo.css'
+import { homeTeam } from './home.js'
+import { NAME } from './words.js'
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, FXAAEffect, VignetteEffect, HueSaturationEffect, BrightnessContrastEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
@@ -37,8 +40,8 @@ Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, n
 sun.shadow.bias = -.0006; sun.shadow.normalBias = .03
 scene.add(sun, sun.target)
 
-// The home team of this build is always teal, whichever side it plays.
-const us = R.teams['79'] ? '79' : R.teams['3429'] ? '3429' : R.att
+// The home team is always teal, whichever side it plays.
+const us = homeTeam([R.att, R.def].map(String), R.home) ?? R.att
 const them = us === R.att ? R.def : R.att
 const HEX = { [us]: '#2fd3e6', [them]: '#ff6a3d' }
 const tone = { [us]: new THREE.Color(0x12a3b8), [them]: new THREE.Color(0xe2451a) }
@@ -125,10 +128,10 @@ canvas.onwheel = e => { S.zoom = THREE.MathUtils.clamp(S.zoom * Math.exp(e.delta
 if (S.intro) {
   const H = await fetch('/data/headline.json').then(r => r.ok ? r.json() : null).catch(() => null), pc = v => Math.round(v * 100) + '%'
   const low = Math.min(...R.curve.map(([, p]) => R.winner === R.att ? p : 1 - p)), line = `${R.teams[R.winner]} win this round from ${Math.max(1, Math.round(low * 100))}%.`
-  $('#intro h1').textContent = H ? `Last one alive on defence, ${H.team} win ${pc(H.won)}. The odds say ${pc(H.odds)}.` : line
+  $('#intro h1').textContent = H ? `${NAME[H.what] ?? H.what} on ${H.side === 'att' ? 'attack' : 'defence'}: ${H.team} win ${pc(H.won)}. The odds say ${pc(H.odds)}.` : line
   $('#intro .lead').textContent = H ? `${line} See the moments that turned it, and how much each one was worth.` : 'See the moments that turned it, and how much each one was worth.'
   $('#intro .proof').textContent = H ? `${H.rounds} rounds, ${H.matches} matches. Gain over the odds: ${(100 * (H.gain - H.half)).toFixed(0)} to ${(100 * (H.gain + H.half)).toFixed(0)} rounds per 100, 95% range.` : ''
-  if (H) $('#more').href = '/coach.html#team=79&focus=' + encodeURIComponent(`${H.what}|${H.side}`)
+  if (H) $('#more').href = `/coach.html#team=${H.teamId ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
   $('#intro').hidden = false; document.body.classList.add('intro')
   S.t = S.from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
   $('#watch').onclick = () => { S.intro = false; $('#intro').hidden = true; document.body.classList.remove('intro'); S.t = Math.max(0, (kills[0]?.t ?? 4) - 5); S.jump = S.play = true; $('#play').textContent = 'Pause'; fit(); $('#next').focus({ preventScroll: true }) }

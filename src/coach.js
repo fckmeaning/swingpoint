@@ -2,25 +2,22 @@
 // Every number is computed here from rows that name their round, so any claim can be opened in 3D.
 import '@fontsource-variable/overpass'
 import './coach.css'
+import './demo.css'
+import { DEMO, homeTeam } from './home.js'
 import { tabs } from './tabs.js'
+import { NAME } from './words.js'
 
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
-const $ = s => document.querySelector(s), US = '79'
-const D = await fetch('/data/coach.json').then(r => r.json()).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
+const $ = s => document.querySelector(s)
+const D = await fetch('/data/coach.json').then(r => r.json()).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
 const have = new Set(await fetch('/data/rounds/index.json').then(r => r.ok ? r.json() : []).catch(() => []))
 const nice = s => s ? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ') : '', pct = x => Math.round(x * 100) + '%'
 const signed = (x, d = 1) => (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(d), side = s => s === 'att' ? 'attack' : 'defence'
+const played = {}; for (const r of D.rounds) for (const t of [r.att, r.def]) played[t] = (played[t] || 0) + 1
+const US = homeTeam(Object.keys(D.teams), D.home) ?? Object.keys(played).sort((a, b) => played[b] - played[a])[0]
 D.rounds.forEach(r => { r.id = r.game.slice(0, 8) + '_' + r.n })
 
 // ---------- words ----------
-const NAME = {
-  pistol: 'Pistol rounds', eco: 'On an eco', versus_eco: 'Against an eco', full_buy: 'Both teams on a full buy', up_first: 'After getting the first kill', down_first: 'After losing the first player',
-  after_plant: 'After planting the spike', retake: 'After the enemy plants', clutch: 'Last player alive',
-  first_death_alone: 'First player lost is far from everyone', dry_contact: 'First fight without any ability', dry_defence: 'First fight without any ability', grouped_25: 'Four or more together at 25 s', spread_25: 'Nobody grouped at 25 s',
-  stack_25: 'Three or more defenders together at 25 s', late_start: 'No fight before 45 s', spread_when_up: 'Spread out when a player ahead', grouped_when_down: 'Tight together when a player behind',
-  rush: 'On a plant area within 20 s', split_hit: 'Area hit from two sides', readable_20: 'Target readable at 20 s', empty_site_15: 'A plant area left empty at 15 s',
-  few_at_plant: 'Two or fewer around the planter', leave_site: 'Off the site 8 s after the plant', retake_alone: 'First retake fight taken alone', dry_retake: 'First retake fight without any ability'
-}
 const name = w => NAME[w] ?? (w.startsWith('open:') ? 'Opening' : null) ?? (w.startsWith('map:') ? `${nice(w.slice(4))}, whole rounds` : w)
 // What to look at on the tape. Never a promise that changing it wins rounds.
 const CHECK = {
@@ -37,11 +34,10 @@ let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
 function fields() {
-  const mine = D.rounds.filter(r => r.att === F.team || r.def === F.team), count = {}
-  for (const r of D.rounds) for (const t of [r.att, r.def]) count[t] = (count[t] || 0) + 1
+  const mine = D.rounds.filter(r => r.att === F.team || r.def === F.team)
   const some = f => [...new Set(mine.flatMap(f))].filter(Boolean)
   return [
-    ['team', 'Team', by(Object.keys(D.teams).filter(t => count[t] >= 150), teamName).map(t => [t, teamName(t)]), null], ['map', 'Map', some(r => [r.map]).sort().map(m => [m, nice(m)]), 'All maps'],
+    ['team', 'Team', by(Object.keys(D.teams).filter(t => played[t] >= (DEMO ? 1 : 150) || t === US), teamName).map(t => [t, teamName(t)]), null], ['map', 'Map', some(r => [r.map]).sort().map(m => [m, nice(m)]), 'All maps'],
     ['side', 'Side', [['att', 'Attack'], ['def', 'Defence']], 'Both sides'], ['foe', 'Opponent', by(some(r => [r.att === F.team ? r.def : r.att]), teamName).map(t => [t, teamName(t)]), 'All opponents'],
     ['player', 'Player', by(some(r => Object.keys(r.agents).filter(p => D.players[p][1] === F.team)), p => D.players[p][0].toLowerCase()).map(p => [p, D.players[p][0]]), 'All players'],
     ['agent', 'Agent', some(r => Object.entries(r.agents).filter(([p]) => D.players[p][1] === F.team).map(x => x[1])).sort().map(a => [a, nice(a)]), 'Any agent'],

@@ -1,0 +1,36 @@
+// Fails if licensed match data, or anything built from it, is in a build or tracked by git: node tools/leak.mjs
+// Only the invented files in demo/ may be published. The build runs the same check on itself.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const RAW = /\.(zst|jsonl|pkl|parquet|sqlite|duckdb|npy|csv|part)$/i
+const BUILT = /(^|\/)((coach|headline|ratings|round)\.json|[\w-]+\.(mesh|map|sites)\.json|[\w-]+\.(mesh|grid|tops)\.bin|[\w-]+\.(plan|light)\.png)$/i
+
+export const files = dir => existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => !f.isDirectory()).map(f => join(f.parentPath, f.name)) : []
+const same = (a, b) => existsSync(b) && statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b))
+const path = (root, f) => relative(root, f).split(sep).join('/')
+
+// A build: everything under data/ must be exactly the demo file of that name, and nothing outside it may look like match data.
+export function inBuild(root, dist = join(root, 'dist')) {
+  return files(dist).filter(f => { const p = path(dist, f); return p.startsWith('data/') ? !same(f, join(root, 'demo', p.slice(5))) : RAW.test(p) || BUILT.test(p) }).map(f => path(root, f))
+}
+// Real files copied into the demo folder would pass the check above, so they are looked for by content.
+export function inDemo(root) {
+  const real = new Map()
+  for (const f of files(join(root, 'public', 'data'))) { const n = statSync(f).size; if (n > 64) real.set(n, [...real.get(n) ?? [], f]) } // tiny files, such as an empty list, may match by chance
+  return files(join(root, 'demo')).filter(f => real.get(statSync(f).size)?.some(r => same(f, r))).map(f => path(root, f))
+}
+export function inGit(root) {
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+  return tracked.filter(p => !p.startsWith('demo/') && (/^(public\/data|\.derived|grid-data)\//.test(p) || RAW.test(p) || BUILT.test(p)))
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolve(import.meta.dirname, '..')
+  const bad = [['in the build', inBuild(root)], ['in the demo folder, copied from public/data', inDemo(root)], ['tracked by git', inGit(root)]].filter(([, v]) => v.length)
+  for (const [where, v] of bad) console.error(`Match data ${where}:\n${v.slice(0, 20).map(f => '  ' + f).join('\n')}${v.length > 20 ? `\n  and ${v.length - 20} more` : ''}`)
+  if (bad.length) process.exit(1)
+  console.log('No match data in the build, the demo folder or git.')
+}

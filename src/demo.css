@@ -1,0 +1,6 @@
+/* The strip every demo page carries, so invented numbers are never taken for real ones. */
+#demo{position:sticky;top:0;z-index:10;height:28px;margin:0;display:flex;gap:9px;align-items:center;justify-content:center;background:#ffd35a;color:#1b2426;font:600 14px/1 "Overpass Variable",sans-serif;white-space:nowrap;overflow:hidden}
+#demo b{font-weight:850}
+#demo~header:not(#top){top:28px}
+#view~#demo,#demo:has(~#view){position:fixed;inset:0 0 auto}
+#demo~#top{top:28px}
