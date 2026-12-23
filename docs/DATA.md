@@ -27,3 +27,11 @@ Replay players carry name, team, agent, role, loadout (credits), armor, items, o
 
 ## Map assets
 *.plan.png is a top-down RGBA plan, e.g. relay.plan.png. *.light.png stores baked lighting, e.g. relay.light.png. *.mesh.bin packs little-endian float32 or uint32 (type u) arrays indexed by buffers with byte off and element count n, e.g. wallPos. floor and wall use Pos and Nor triples and Idx triangles, wallLight pairs and wallCut scalars, rimPos and rimIdx outline geometry. table is height, sun a direction. *.tops.bin is a row-major byte grid, e.g. relay.tops.bin. tops gives rows, cols, cell width, low and step for height = low + byte × step.
+
+## Measurement
+| File | Fields | Example |
+| --- | --- | --- |
+| accuracy.json | model rounds matches accuracy brier | model = "out-of-fold table" |
+
+Each metric gives value, low and high (95% match-clustered interval). Accuracy uses attack probability >= 0.5. Brier is mean squared probability error. Season scoring holds entire matches out across five folds, weighting states equally within each round. New uploads outside the season use the shipped model. Demo metrics evaluate only initial scripted odds. Real results and before/after comparisons are **not measured** here.
+The site reader estimates which area **conditional on a plant**. Rounds without plants have no target, no site prediction and no readable_20 result. It cannot predict whether a plant will occur.

@@ -1,0 +1,1 @@
+{"matches":24,"rounds":485,"model":"Demo rule at round start","accuracy":{"value":0.47216494845360824,"low":0.4205255969339531,"high":0.5238042999732634},"brier":{"value":0.25,"low":0.25,"high":0.25},"demo":true}

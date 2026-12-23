@@ -326,7 +326,7 @@ def find(sid):
 
 def export(sid, name, n):
     r = next(x for x in find(sid) if x["map"] == name and x["n"] == n)
-    data, _ = pack(r, winprob.Odds(), strengths(), ingest.valid_games(), Ground(name), ratings())
+    data, _ = pack(r, winprob.Odds(sid), strengths(), ingest.valid_games(), Ground(name), ratings())
     out = ingest.ROOT / "public" / "data" / "round.json"
     out.write_text(json.dumps(data), encoding="utf-8")
     print("wrote", out.name, name, "round", n, len(data["events"]), "events", out.stat().st_size // 1024, "KB")
@@ -344,13 +344,14 @@ def batch(job):
     global _kit
     from threadpoolctl import threadpool_limits
     name, sids = job
-    _kit = _kit or (winprob.Odds(), strengths(), ingest.valid_games(), ratings())
+    _kit = _kit or (None, strengths(), ingest.valid_games(), ratings())
     odds, elo, games, rate = _kit
     land, rows = Ground(name), []
     folder = ingest.ROOT / "public" / "data" / "rounds"
     with threadpool_limits(1):
         for sid in sids:
             for r in find(sid):
+                odds = winprob.Odds(sid)
                 if r["map"] != name:
                     continue
                 key = f'{r["game"][:8]}_{r["n"]}'
@@ -430,10 +431,11 @@ def pack(r, odds, elo, games, land, ratings):
 
 def rank(team, only=None):
     """Rounds the team won from the worst spot, with utility in the chain: candidates for the showcase."""
-    odds, elo, best, worst = winprob.Odds(), strengths(), [], 0.0
+    odds, elo, best, worst = None, strengths(), [], 0.0
     sids = sorted({g["series_id"] for g in ingest.valid_games().values() if team in (g["team1_id"], g["team2_id"]) and (only is None or g["map"] == only)})
     for sid in sids:
         for r in find(sid):
+            odds = winprob.Odds(sid)
             d = elo[sid][r["att"]] - elo[sid][r["def"]]
             p0, ev, swing, clock, y, mine = analyse(r, odds, d)
             worst = max(worst, abs(p0 + clock + mine / 2 - y))

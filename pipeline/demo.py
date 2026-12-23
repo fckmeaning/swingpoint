@@ -206,6 +206,12 @@ def generate(root=ROOT):
     save(root/'coach.json',season)
     save(root/'rounds/index.json',ids)
     save(root/'matches/index.json',index)
+    import numpy as np
+    from winprob import accuracy
+    rows = season['rounds']
+    metrics = accuracy([r['sid'] for r in rows], np.array([r['won']*1. for r in rows]),
+                       np.array([r['p0'] for r in rows]),np.ones(len(rows)),'Demo rule at round start')
+    save(root/'accuracy.json',dict(metrics,demo=True))
     coach.headline(season, destination=root/'headline.json')
 
 

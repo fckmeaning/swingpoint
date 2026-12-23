@@ -57,7 +57,7 @@ def one(job):
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
         return []
-    _odds = _odds or winprob.Odds()
+    _odds = winprob.Odds(sid)
     rounds, b, rows = pickle.loads(path.read_bytes()), Batch(_odds), []
     for r in rounds:
         export_round.analyse(r, b, 0.0)

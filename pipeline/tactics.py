@@ -188,6 +188,9 @@ def read(r, f=None):
     if not M:
         return None
     f = f or facts(r)
+    # A conditional site classifier has no "no plant" class.
+    if f["plant"] is None:
+        return None
     T = np.arange(10, int(min(f["plant"] or f["end"], f["end"], 75)), 2)
     return (T, M["models"][fold(r["series"])].predict_proba(np.array([look(f, t, M["marks"]) for t in T], "f4"))) if len(T) else None
 
