@@ -1,15 +1,22 @@
-// Every recorded ability, drawn as a pure function of replay time.
+// Every recorded ability, drawn as a pure function of replay time, plus Codex X4 repeated cast-origin zones.
 // The data gives who, when, from where and in which direction. Where it landed is known only when it hurt someone ("hit");
-// otherwise it is estimated along the view ("aim", dashed ring) or left open ("open", nothing is drawn at a target).
+// otherwise it is drawn as an estimated landing spot (dashed ring + "Est. landing" label) or cast-origin only.
 import * as THREE from 'three'
 
 export const FAMILY = {
-  recon: { label: 'Recon', color: 0x7ee8ff, life: 3.2 }, flash: { label: 'Flash', color: 0xfff2c4, life: 1.1 }, 'stun and pull': { label: 'Stun', color: 0xb78bff, life: 2.6 },
-  smoke: { label: 'Smoke', color: 0x8f9bd8, life: 2.6 }, 'damage zone': { label: 'Damage', color: 0xff8a2a, life: 3.6 }, 'trap and turret': { label: 'Trap', color: 0x9dffb0, life: 5 },
-  control: { label: 'Movement', color: 0xffffff, life: .7 }
+  recon: { label: 'Recon', color: 0x7ee8ff, life: 3.2 },
+  flash: { label: 'Flash', color: 0xfff2c4, life: 1.1 },
+  'stun and pull': { label: 'Stun', color: 0xb78bff, life: 2.6 },
+  smoke: { label: 'Smoke', color: 0x8f9bd8, life: 2.6 },
+  'damage zone': { label: 'Damage', color: 0xff8a2a, life: 3.6 },
+  'trap and turret': { label: 'Trap', color: 0x9dffb0, life: 5 },
+  control: { label: 'Movement', color: 0xffffff, life: .7 },
 }
 const SPEED = { recon: 17, flash: 22, 'stun and pull': 18, 'damage zone': 18, 'trap and turret': 9, smoke: 20, control: 20 }
-const ease = THREE.MathUtils.smoothstep, v = new THREE.Vector3(), w = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color()
+const ease = THREE.MathUtils.smoothstep
+const v = new THREE.Vector3(), w = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color(), proj = new THREE.Vector3()
+const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
+const signedPct = x => `${x < 0 ? '−' : '+'}${Math.abs(x * 100).toFixed(0)} pts`
 
 const noise = `float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);} float fb(vec2 p){return ns(p)*.55+ns(p*2.1+3.)*.3+ns(p*4.3+9.)*.15;}`
@@ -17,38 +24,163 @@ const ground = (body, extra = {}) => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   uniforms: { c: { value: new THREE.Color() }, a: { value: 0 }, k: { value: 0 }, dash: { value: 0 }, ...extra },
   vertexShader: 'varying vec2 q; void main(){ q = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `varying vec2 q; uniform vec3 c; uniform float a, k, dash; ${noise} void main(){ float r = length(q), g = atan(q.y, q.x); float o = 0.; ${body} gl_FragColor = vec4(c * o * a, 1.); }`
+  fragmentShader: `varying vec2 q; uniform vec3 c; uniform float a, k, dash; ${noise} void main(){ float r = length(q), g = atan(q.y, q.x); float o = 0.; ${body} gl_FragColor = vec4(c * o * a, 1.); }`,
 })
 
+function makeBadge(kind) {
+  const d = document.createElement('div')
+  d.dataset.utilBadge = kind
+  d.style.cssText = [
+    'position:fixed', 'left:0', 'top:0', 'pointer-events:none', 'z-index:2', 'display:none',
+    'font:600 11px/1.25 "Overpass Variable",system-ui,sans-serif', 'letter-spacing:.01em',
+    'color:#f4f0e6', 'background:rgba(16,22,25,.86)', 'border:1px solid rgba(255,255,255,.18)',
+    'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:5px', 'padding:3px 7px',
+    'white-space:nowrap', 'box-shadow:0 2px 8px rgba(0,0,0,.35)',
+  ].join(';')
+  const b = document.createElement('b')
+  b.style.fontWeight = '700'
+  const s = document.createElement('span')
+  s.style.cssText = 'display:block;font-size:10px;opacity:.82;font-weight:500'
+  d.append(b, s)
+  document.body.append(d)
+  return d
+}
+
+// Dashed 10m x 10m floor square (or rotated corner bracket for defence) marking an X4 repeated cast-origin cell.
+function makeOriginZoneMesh() {
+  const half = 4.85, segs = 16, pts = []
+  const edge = (x0, z0, x1, z1) => {
+    for (let i = 0; i < segs; i += 2) {
+      const a = i / segs, b = (i + 0.85) / segs
+      pts.push(x0 + (x1 - x0) * a, 0, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, 0, z0 + (z1 - z0) * b)
+    }
+  }
+  edge(-half, -half, half, -half)
+  edge(half, -half, half, half)
+  edge(half, half, -half, half)
+  edge(-half, half, -half, -half)
+  // Inner crosshairs at the cell centre so origin is unmistakable
+  pts.push(-0.9, 0, 0, 0.9, 0, 0, 0, 0, -0.9, 0, 0, 0.9)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+  const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }))
+  const fill = new THREE.Mesh(
+    new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -30 })
+  )
+  const grp = new THREE.Group()
+  grp.add(fill, lines)
+  grp.userData = { fill, lines }
+  return grp
+}
+
+// Short aim-direction ray from the cast origin when view direction is recorded.
+function makeAimRay() {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3))
+  return new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }))
+}
+
 export function makeAbilities(scene, R, HEX) {
+  const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
   const casts = R.events.filter(e => e.kind === 'ability' && e.cast).map(e => {
-    const path = e.path?.length ? e.path.map(p => new THREE.Vector3(...p)) : null, f = FAMILY[e.family] ?? FAMILY.control
+    const path = e.path?.length ? e.path.map(p => new THREE.Vector3(...p)) : null
+    const f = FAMILY[e.family] ?? FAMILY.control
     const length = path ? path.reduce((s, p, i) => i ? s + p.distanceTo(path[i - 1]) : 0, 0) : 0
     const fly = path ? Math.min(1.9, Math.max(.18, length / (SPEED[e.family] ?? 18))) : .25
-    return { e, f, path, length, fly, team: R.players[e.actor]?.team ?? R.att, end: e.t + fly + f.life, from: new THREE.Vector3(...e.cast), to: e.to ? new THREE.Vector3(...e.to) : null }
+    const view = e.view?.length >= 3 ? new THREE.Vector3(...e.view).normalize() : null
+    return {
+      e, f, path, length, fly, view,
+      who: R.players[e.actor]?.name ?? '',
+      agent: R.players[e.actor]?.agent ?? '',
+      team: R.players[e.actor]?.team ?? R.att,
+      end: e.t + fly + f.life,
+      from: new THREE.Vector3(...e.cast),
+      to: e.to ? new THREE.Vector3(...e.to) : null,
+      repeat: null,
+    }
   })
+
   const add = o => { o.visible = false; o.frustumCulled = false; scene.add(o); return o }
   const pool = (n, make) => Array.from({ length: n }, () => add(make()))
   const disc = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2)
   const basic = o => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, ...o })
 
-  // a sigil under the caster, a ring at the target (dashed when estimated), burning ground
+  // Cast-origin sigil, target ring (dashed when estimated), burning ground, projectiles, trails
   const sigils = pool(6, () => new THREE.Mesh(disc, ground(`o = smoothstep(.04,.0,abs(r-.92)) + .6*smoothstep(.03,.0,abs(r-.66)) + step(.66,r)*step(r,.92)*step(.72,fract(g*2.5465+k*.6))*.8; o *= step(r, 1.);`)))
   const marks = pool(6, () => new THREE.Mesh(disc, ground(`float cut = mix(1., step(.5, fract(g * 2.5465 + k * .3)), dash); o = smoothstep(.045,.0,abs(r-.93)) * cut + (1.-r)*.10*step(r,.93) + smoothstep(.10,.0,abs(r-fract(k*.8)))*.5*(1.-r);`)))
   const fires = pool(4, () => new THREE.Mesh(disc, ground(`float n = fb(vec2(g*1.2, r*3.-k*1.6)+q*2.); o = smoothstep(1.,.35,r+n*.5-.18)*(.35+1.8*pow(n,2.2)); `)))
   const orbs = pool(8, () => new THREE.Mesh(new THREE.IcosahedronGeometry(.13, 2), basic({ color: 0xffffff })))
   const halo = pool(8, () => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })))
-  const N = 24, trails = pool(8, () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 6), 3))
-    const ix = []; for (let i = 0; i < N - 1; i++) ix.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2); g.setIndex(ix); return new THREE.Mesh(g, basic({ vertexColors: true, side: THREE.DoubleSide })) })
-  // recon: a watching eye and the shells it sends out; flash: a star; stun: ring of spikes; smoke: dark rising puffs; trap: a node
-  const shells = pool(4, () => new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color() }, a: { value: 0 } },
+  const N = 24, trails = pool(8, () => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3))
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 6), 3))
+    const ix = []
+    for (let i = 0; i < N - 1; i++) ix.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2)
+    g.setIndex(ix)
+    return new THREE.Mesh(g, basic({ vertexColors: true, side: THREE.DoubleSide }))
+  })
+  const shells = pool(4, () => new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { c: { value: new THREE.Color() }, a: { value: 0 } },
     vertexShader: 'varying vec3 n, e; varying float y; void main(){ vec4 m = modelViewMatrix * vec4(position,1.); n = normalize(normalMatrix * normal); e = normalize(-m.xyz); y = position.y; gl_Position = projectionMatrix * m; }',
-    fragmentShader: 'varying vec3 n, e; varying float y; uniform vec3 c; uniform float a; void main(){ float f = pow(1. - abs(dot(n, e)), 3.); gl_FragColor = vec4(c * a * (f + .10 * step(.93, fract(y * 14.))), 1.); }' })))
-  const spikes = pool(3, () => { const g = new THREE.InstancedMesh(new THREE.ConeGeometry(.10, 1, 5).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0x17131f, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: .4, transparent: true }), 14); return g })
+    fragmentShader: 'varying vec3 n, e; varying float y; uniform vec3 c; uniform float a; void main(){ float f = pow(1. - abs(dot(n, e)), 3.); gl_FragColor = vec4(c * a * (f + .10 * step(.93, fract(y * 14.))), 1.); }',
+  })))
+  const spikes = pool(3, () => new THREE.InstancedMesh(new THREE.ConeGeometry(.10, 1, 5).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0x17131f, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: .4, transparent: true }), 14))
   const puffs = pool(24, () => new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: 0x20223a, roughness: 1, transparent: true, depthWrite: false })))
-  const nodes = pool(5, () => { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x1b2024, metalness: .5, roughness: .4 }), l = new THREE.MeshBasicMaterial({ fog: false })
-    g.add(new THREE.Mesh(new THREE.OctahedronGeometry(.17), l)); for (let i = 0; i < 4; i++) { const p = new THREE.Mesh(new THREE.ConeGeometry(.06, .38, 4).translate(0, .30, 0), m); p.rotation.set(0, 0, 1.15); const a = new THREE.Group(); a.rotation.y = i * Math.PI / 2; a.add(p); g.add(a) } g.userData.l = l; return g })
+  const nodes = pool(5, () => {
+    const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x1b2024, metalness: .5, roughness: .4 }), l = new THREE.MeshBasicMaterial({ fog: false })
+    g.add(new THREE.Mesh(new THREE.OctahedronGeometry(.17), l))
+    for (let i = 0; i < 4; i++) { const p = new THREE.Mesh(new THREE.ConeGeometry(.06, .38, 4).translate(0, .30, 0), m); p.rotation.set(0, 0, 1.15); const a = new THREE.Group(); a.rotation.y = i * Math.PI / 2; a.add(p); g.add(a) }
+    g.userData.l = l
+    return g
+  })
   const waves = pool(2, () => new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), basic({ side: THREE.DoubleSide, opacity: .5 })))
+  const aimRays = pool(6, makeAimRay)
+  const originZones = pool(6, makeOriginZoneMesh)
+
+  // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD)
+  const estBadges = Array.from({ length: 4 }, () => makeBadge('est'))
+  const repBadges = Array.from({ length: 4 }, () => makeBadge('repeat'))
+
+  // Load Codex X4 repeated cast-origin groups asynchronously so initial 3D load stays fast.
+  const repeats = []
+  ;(async () => {
+    try {
+      const ur = await fetch('/data/utility.json')
+      if (!ur.ok) return
+      const U = await ur.json()
+      const groups = (U?.groups ?? []).filter(g =>
+        g.map === R.map && ((g.side === 'att' && g.team === R.att) || (g.side === 'def' && g.team === R.def))
+      )
+      if (!groups.length) return
+      // Resolve map origin offset (cx, cy) if needed; relay uses 0,0.
+      let cx = 0, cy = 0
+      try {
+        const cr = await fetch('/data/coach.json')
+        if (cr.ok) {
+          const C = await cr.json()
+          const M = C?.maps?.[R.map]
+          if (M) { cx = M.cx ?? 0; cy = M.cy ?? 0 }
+        }
+      } catch {}
+      for (const g of groups) {
+        const [fx, fy] = g.origin
+        const wx = fy - cy, wz = cx - fx
+        const item = { ...g, pos: new THREE.Vector3(wx, 0.08, wz) }
+        repeats.push(item)
+        // Link matching casts in this round to their X4 recurring pattern
+        for (const c of casts) {
+          if (c.team === g.team && c.e.ability === g.ability && Math.abs(c.e.t - g.start) <= 12 &&
+              Math.abs(c.from.x - wx) <= 6.5 && Math.abs(c.from.z - wz) <= 6.5) {
+            c.repeat = item
+          }
+        }
+      }
+    } catch {}
+  })()
 
   const along = (c, u, out) => { // position after the fraction u of the flight
     if (!c.path?.length) return out.copy(c.from)
@@ -57,63 +189,252 @@ export function makeAbilities(scene, R, HEX) {
     return i < 0 ? out.copy(c.path[0]) : out.lerpVectors(c.path[i], c.path[i + 1], x - i)
   }
 
+  let hudBoxes = [], boxTick = 0
+  const getHudBoxes = () => {
+    if (boxTick++ % 15 === 0) {
+      hudBoxes = ['#top', '#foot', '#story', '#card', '#impact', '#about', '#intro']
+        .map(s => document.querySelector(s))
+        .filter(e => e && !e.hidden && getComputedStyle(e).display !== 'none' && e.offsetHeight > 10)
+        .map(e => e.getBoundingClientRect())
+    }
+    return hudBoxes
+  }
+
+  function placeBadge(el, worldPos, camera, colorHex, line1, line2, opacity, placed = []) {
+    if (document.body.classList.contains('intro')) { el.style.display = 'none'; return false }
+    proj.copy(worldPos).project(camera)
+    if (proj.z > 1 || Math.abs(proj.x) > 0.88 || Math.abs(proj.y) > 0.72) { el.style.display = 'none'; return false }
+    const vw = innerWidth, vh = innerHeight
+    let px = (proj.x + 1) / 2 * vw, py = (1 - proj.y) / 2 * vh
+    if (el._l1 !== line1 || el._l2 !== line2) {
+      el.children[0].textContent = line1
+      el.children[1].textContent = line2
+      el.style.setProperty('--c', colorHex)
+      el._l1 = line1; el._l2 = line2; el._w = 0
+    }
+    el.style.display = ''
+    const hw = ((el._w ||= el.offsetWidth) || 190) / 2 + 8
+    const hh = (el.offsetHeight || 36) + 8
+    const busy = getHudBoxes()
+    // Clamp inside safe viewport margins first
+    px = THREE.MathUtils.clamp(px, hw + 12, vw - hw - 12)
+    py = THREE.MathUtils.clamp(py, hh + 96, vh - 86)
+    const rect = (cx, by) => ({ left: cx - hw, right: cx + hw, top: by - hh, bottom: by })
+    const hits = (r, o) => r.left < o.right + 4 && r.right > o.left - 4 && r.top < o.bottom + 4 && r.bottom > o.top - 4
+    // Try shifting upward if colliding with a HUD panel or another badge
+    for (let tries = 0; tries < 3; tries++) {
+      const r = rect(px, py)
+      const hit = busy.find(b => hits(r, b)) || placed.find(b => hits(r, b))
+      if (!hit) break
+      py = hit.top - 8
+    }
+    const finalRect = rect(px, py)
+    if (finalRect.top < 88 || busy.some(b => hits(finalRect, b)) || placed.some(b => hits(finalRect, b))) {
+      el.style.display = 'none'; return false
+    }
+    placed.push(finalRect)
+    el.style.opacity = String(opacity.toFixed(2))
+    el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-100%)`
+    return true
+  }
+
   return {
     casts,
+    repeats,
     draw(t, camera) {
-      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0 }
+      const calm = reducedMotion()
+      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0, est: 0, rep: 0 }
+      const placed = []
       const take = (k, list) => n[k] < list.length ? (list[n[k]].visible = true, list[n[k]++]) : null
+
+      // 1. Render Codex X4 repeated cast-origin zones during their timing window
+      for (const g of repeats) {
+        const dt = t - g.start
+        if (dt < -2 || dt > 12) continue
+        const z = take('zones', originZones)
+        if (!z) break
+        const fade = ease(dt, -2, 0) * (1 - ease(dt, 9.5, 12))
+        const pulse = calm ? 1 : (0.85 + 0.15 * Math.sin(t * 2.4))
+        const teamHex = HEX[g.team] ?? '#2fd3e6'
+        z.position.copy(g.pos)
+        // Shape cue for color-blind accessibility: attack is axis-aligned square, defence rotates 45° diamond
+        z.rotation.y = g.side === 'def' ? Math.PI / 4 : 0
+        z.userData.lines.material.color.set(teamHex)
+        z.userData.lines.material.opacity = 0.65 * fade * pulse
+        z.userData.fill.material.color.set(teamHex)
+        z.userData.fill.material.opacity = 0.09 * fade * pulse
+        if (n.rep < repBadges.length && fade > 0.25) {
+          const gainTxt = g.gain ? `, ${signedPct(g.gain.value)} vs odds` : ''
+          const ok = placeBadge(
+            repBadges[n.rep],
+            w.copy(g.pos).add(v.set(0, 0.35, 0)),
+            camera,
+            teamHex,
+            `${nice(g.ability)} · cast origin (${g.rounds} rds)`,
+            `${nice(g.agent)} · ${g.matches} matches${gainTxt}`,
+            fade * 0.92,
+            placed
+          )
+          if (ok) n.rep++
+        }
+      }
+
+      // 2. Render recorded casts, cast-origin aim rays, and labeled estimated/hit destinations
       for (const c of casts) {
         const a = t - c.e.t
         if (a < 0 || t > c.end) continue
-        const fam = c.e.family, b = a - c.fly, team = HEX[c.team], left = 1 - ease(t, c.end - .7, c.end)
-        if (a < 1.1) { const m = take('sigils', sigils); if (m) { m.position.copy(c.from); m.position.y += .07; m.scale.setScalar(.5 + .75 * ease(a, 0, .25)); m.material.uniforms.c.value.set(team); m.material.uniforms.a.value = 2.2 * (1 - ease(a, .5, 1.1)); m.material.uniforms.k.value = a * 4 } }
+        const fam = c.e.family, b = a - c.fly, team = HEX[c.team] ?? '#2fd3e6', left = 1 - ease(t, c.end - .7, c.end)
+        const isHit = c.e.how === 'hit'
+
+        if (a < 1.3) {
+          const m = take('sigils', sigils)
+          if (m) {
+            m.position.copy(c.from); m.position.y += .07
+            m.scale.setScalar(.5 + .75 * ease(a, 0, .25))
+            m.material.uniforms.c.value.set(team)
+            m.material.uniforms.a.value = 2.0 * (1 - ease(a, .6, 1.3))
+            m.material.uniforms.k.value = calm ? 0.5 : a * 4
+          }
+          // Cast-origin aim vector ray (shows recorded direction without claiming landing)
+          if (c.view || c.to) {
+            const ray = take('rays', aimRays)
+            if (ray) {
+              const p = ray.geometry.attributes.position
+              const dir = c.view ? v.copy(c.view) : v.subVectors(c.to, c.from).setY(0).normalize()
+              const span = c.to ? Math.min(c.from.distanceTo(c.to), 12) : 5.5
+              p.setXYZ(0, c.from.x, c.from.y + 0.22, c.from.z)
+              p.setXYZ(1, c.from.x + dir.x * span, c.from.y + 0.22, c.from.z + dir.z * span)
+              p.needsUpdate = true
+              ray.material.color.set(team)
+              ray.material.opacity = 0.65 * (1 - ease(a, .7, 1.3))
+            }
+          }
+        }
+
         if (c.path && b < .25) { // in flight
-          const wave = c.e.ability === 'paranoia' || fam === 'stun and pull' && c.length > 23
+          const wave = !calm && (c.e.ability === 'paranoia' || fam === 'stun and pull' && c.length > 23)
           along(c, a / c.fly, v)
           if (b < 0) {
             const o = take('orbs', orbs), s = halo[n.orbs - 1]
-            if (o) { o.position.copy(v); o.scale.setScalar(wave ? 1.8 : 1); o.material.color.set(c.f.color).multiplyScalar(2.2); s.visible = true; s.position.copy(v); s.scale.setScalar(wave ? 3.4 : 1.5); s.material.color.set(team).multiplyScalar(1.1) }
-            if (wave) { const m = take('waves', waves); if (m) { along(c, a / c.fly - .04, w); m.position.copy(v); m.quaternion.setFromUnitVectors(up, w.subVectors(v, w).normalize()); m.scale.set(2.3, 1.1, 2.3); m.material.color.set(team).multiplyScalar(.5) } }
+            if (o) {
+              o.position.copy(v); o.scale.setScalar(wave ? 1.8 : 1)
+              o.material.color.set(c.f.color).multiplyScalar(2.2)
+              s.visible = true; s.position.copy(v); s.scale.setScalar(wave ? 3.4 : 1.5); s.material.color.set(team).multiplyScalar(1.1)
+            }
+            if (wave) {
+              const m = take('waves', waves)
+              if (m) { along(c, a / c.fly - .04, w); m.position.copy(v); m.quaternion.setFromUnitVectors(up, w.subVectors(v, w).normalize()); m.scale.set(2.3, 1.1, 2.3); m.material.color.set(team).multiplyScalar(.5) }
+            }
           }
           const m = take('trails', trails)
-          if (m) { const p = m.geometry.attributes.position, q = m.geometry.attributes.color; tint.set(team)
-            for (let i = 0; i < N; i++) { const u = a / c.fly - i / N * Math.min(.55, 5 / Math.max(5, c.length)); along(c, u, v); const z = .07 * (1 - i / N); w.subVectors(camera.position, v).normalize().cross(up).normalize().multiplyScalar(z)
+          if (m) {
+            const p = m.geometry.attributes.position, q = m.geometry.attributes.color; tint.set(team)
+            for (let i = 0; i < N; i++) {
+              const u = a / c.fly - i / N * Math.min(.55, 5 / Math.max(5, c.length)); along(c, u, v); const z = .07 * (1 - i / N)
+              w.subVectors(camera.position, v).normalize().cross(up).normalize().multiplyScalar(z)
               p.setXYZ(2 * i, v.x - w.x, v.y + z * .5, v.z - w.z); p.setXYZ(2 * i + 1, v.x + w.x, v.y - z * .5, v.z + w.z)
-              const k = (1 - i / N) ** 1.5 * 1.5 * (1 - ease(b, 0, .25)) * +(u >= 0); for (const j of [0, 1]) q.setXYZ(2 * i + j, tint.r * k, tint.g * k, tint.b * k) }
-            p.needsUpdate = q.needsUpdate = true }
+              const k = (1 - i / N) ** 1.5 * 1.5 * (1 - ease(b, 0, .25)) * +(u >= 0)
+              for (const j of [0, 1]) q.setXYZ(2 * i + j, tint.r * k, tint.g * k, tint.b * k)
+            }
+            p.needsUpdate = q.needsUpdate = true
+          }
         }
-        if (fam === 'smoke') { // sent from the hand; the place is not in the data
-          for (let i = 0; i < 4; i++) { const m = take('puffs', puffs); if (!m) break; const u = ease(a - i * .12, 0, 2.2); m.position.copy(c.from); m.position.y += .9 + u * 3.1; m.position.x += Math.sin(i * 2.1 + a * 1.6) * .35 * (1 + u); m.position.z += Math.cos(i * 2.1 + a * 1.6) * .35 * (1 + u)
-            m.scale.setScalar(.10 + .42 * u); m.material.emissive.set(team).multiplyScalar(.16); m.material.opacity = .75 * ease(a - i * .12, 0, .2) * (1 - ease(a, 1.5, 2.8)) }
+
+        if (fam === 'smoke') {
+          // Rising smoke puffs mark the recorded cast origin; if an estimated target is given, also draw a clearly dashed estimate ring.
+          for (let i = 0; i < 4; i++) {
+            const m = take('puffs', puffs); if (!m) break
+            const u = ease(a - i * .12, 0, 2.2)
+            m.position.copy(c.from); m.position.y += .9 + u * 3.1
+            const sway = calm ? 0.25 : (1 + u)
+            m.position.x += Math.sin(i * 2.1 + (calm ? 0 : a * 1.6)) * .35 * sway
+            m.position.z += Math.cos(i * 2.1 + (calm ? 0 : a * 1.6)) * .35 * sway
+            m.scale.setScalar(.10 + .42 * u)
+            m.material.emissive.set(team).multiplyScalar(.16)
+            m.material.opacity = .75 * ease(a - i * .12, 0, .2) * (1 - ease(a, 1.5, 2.8))
+          }
+          if (c.to && b >= 0) {
+            const m = take('marks', marks)
+            if (m) {
+              m.position.copy(c.to); m.position.y += .08; m.scale.setScalar(2.0 * ease(b, 0, .25))
+              const u = m.material.uniforms
+              u.c.value.set(team); u.a.value = 1.05 * left; u.k.value = calm ? 0.2 : b; u.dash.value = 1
+            }
+            if (n.est < estBadges.length && left > 0.2) {
+              const repTag = c.repeat ? ` · ×${c.repeat.rounds} rds` : ''
+              const ok = placeBadge(
+                estBadges[n.est],
+                w.copy(c.to).add(v.set(0, 0.5, 0)),
+                camera,
+                team,
+                `Est. landing · ${nice(c.e.ability)}`,
+                `${c.who || nice(c.agent)} (cast origin only${repTag})`,
+                left * 0.92,
+                placed
+              )
+              if (ok) n.est++
+            }
+          }
           continue
         }
+
         if (b < 0 || !c.to) continue
         const size = { recon: 1.9, flash: 1.2, 'stun and pull': 2.3, 'damage zone': 2.1, 'trap and turret': .8 }[fam] ?? 1
         const pop = ease(b, 0, .22)
-        if (fam !== 'control') { const m = take('marks', marks); if (m) { m.position.copy(c.to); m.position.y += .08; m.scale.setScalar(size * pop); const u = m.material.uniforms; u.c.value.set(team); u.a.value = 1.3 * left; u.k.value = b; u.dash.value = c.e.how === 'hit' ? 0 : 1 } }
+        if (fam !== 'control') {
+          const m = take('marks', marks)
+          if (m) {
+            m.position.copy(c.to); m.position.y += .08; m.scale.setScalar(size * pop)
+            const u = m.material.uniforms
+            u.c.value.set(team); u.a.value = 1.3 * left; u.k.value = calm ? 0.2 : b; u.dash.value = isHit ? 0 : 1
+          }
+          if (n.est < estBadges.length && left > 0.2) {
+            const repTag = c.repeat ? ` · ×${c.repeat.rounds} rds` : ''
+            const ok = placeBadge(
+              estBadges[n.est],
+              w.copy(c.to).add(v.set(0, 0.55, 0)),
+              camera,
+              team,
+              `${isHit ? 'Hit' : 'Est. landing'} · ${nice(c.e.ability)}`,
+              `${c.who || nice(c.agent)} · ${c.f.label}${repTag}`,
+              left * 0.92,
+              placed
+            )
+            if (ok) n.est++
+          }
+        }
         if (fam === 'recon') {
           const m = take('orbs', orbs), s = halo[n.orbs - 1]
           if (m) { m.position.copy(c.to); m.position.y += 1.5 * pop; m.scale.setScalar(1.3); m.material.color.set(c.f.color).multiplyScalar(2.4 * left); s.visible = true; s.position.copy(m.position); s.scale.setScalar(1.7); s.material.color.set(team).multiplyScalar(left) }
-          const h = take('shells', shells); if (h) { const u = b * .9 % 1; h.position.copy(c.to); h.position.y += 1.4; h.scale.setScalar(.4 + u * 5.2); h.material.uniforms.c.value.set(team); h.material.uniforms.a.value = 1.1 * (1 - u) ** 1.5 * left }
+          const h = take('shells', shells); if (h) { const u = calm ? 0.45 : (b * .9 % 1); h.position.copy(c.to); h.position.y += 1.4; h.scale.setScalar(.4 + u * 5.2); h.material.uniforms.c.value.set(team); h.material.uniforms.a.value = 1.1 * (1 - u) ** 1.5 * left }
         } else if (fam === 'flash') {
           const m = take('orbs', orbs), s = halo[n.orbs - 1]
-          if (m) { m.position.copy(c.to); m.position.y += 1.2; const u = Math.exp(-b * 5); m.scale.setScalar(.8 + 2 * u); m.material.color.set(0xffffff).multiplyScalar(3 * u); s.visible = true; s.position.copy(m.position); s.scale.setScalar(1 + 9 * u); s.material.color.set(c.f.color).multiplyScalar(1.6 * u) }
+          if (m) { m.position.copy(c.to); m.position.y += 1.2; const u = calm ? 0.35 * left : Math.exp(-b * 5); m.scale.setScalar(.8 + 2 * u); m.material.color.set(0xffffff).multiplyScalar(3 * u); s.visible = true; s.position.copy(m.position); s.scale.setScalar(1 + (calm ? 3 : 9) * u); s.material.color.set(c.f.color).multiplyScalar(1.6 * u) }
         } else if (fam === 'stun and pull') {
           const m = take('spikes', spikes)
-          if (m) { m.position.copy(c.to); const g = ease(b, 0, .3) * left; for (let i = 0; i < 14; i++) { const q = i / 14 * Math.PI * 2, r = 1.3 + .75 * ((i * 7) % 5) / 5; D.position.set(Math.cos(q) * r, 0, Math.sin(q) * r); D.rotation.set(-Math.sin(q) * .45, 0, Math.cos(q) * .45); D.scale.set(1, Math.max(.01, g * (.5 + .7 * ((i * 3) % 4) / 4)), 1); D.updateMatrix(); m.setMatrixAt(i, D.matrix) }
-            m.instanceMatrix.needsUpdate = true; m.material.emissive.set(team); m.material.emissiveIntensity = .9 * left; m.material.opacity = left }
+          if (m) {
+            m.position.copy(c.to); const g = ease(b, 0, .3) * left
+            for (let i = 0; i < 14; i++) { const q = i / 14 * Math.PI * 2, r = 1.3 + .75 * ((i * 7) % 5) / 5; D.position.set(Math.cos(q) * r, 0, Math.sin(q) * r); D.rotation.set(-Math.sin(q) * .45, 0, Math.cos(q) * .45); D.scale.set(1, Math.max(.01, g * (.5 + .7 * ((i * 3) % 4) / 4)), 1); D.updateMatrix(); m.setMatrixAt(i, D.matrix) }
+            m.instanceMatrix.needsUpdate = true; m.material.emissive.set(team); m.material.emissiveIntensity = .9 * left; m.material.opacity = left
+          }
         } else if (fam === 'damage zone') {
-          const m = take('fires', fires); if (m) { m.position.copy(c.to); m.position.y += .11; m.scale.setScalar(size * pop); const u = m.material.uniforms; u.c.value.set(c.f.color); u.a.value = 2 * left; u.k.value = b }
-          const s = take('orbs', orbs), g = halo[n.orbs - 1]; if (s) { const u = Math.exp(-b * 4); s.position.copy(c.to); s.position.y += .7; s.scale.setScalar(1 + 5 * (1 - u)); s.material.color.set(c.f.color).multiplyScalar(3 * u); g.visible = true; g.position.copy(s.position); g.scale.setScalar(2 + 5 * u); g.material.color.set(c.f.color).multiplyScalar(1.5 * u) }
+          const m = take('fires', fires); if (m) { m.position.copy(c.to); m.position.y += .11; m.scale.setScalar(size * pop); const u = m.material.uniforms; u.c.value.set(c.f.color); u.a.value = 2 * left; u.k.value = calm ? 0.2 : b }
+          const s = take('orbs', orbs), g = halo[n.orbs - 1]; if (s) { const u = calm ? 0.25 * left : Math.exp(-b * 4); s.position.copy(c.to); s.position.y += .7; s.scale.setScalar(1 + 5 * (1 - u)); s.material.color.set(c.f.color).multiplyScalar(3 * u); g.visible = true; g.position.copy(s.position); g.scale.setScalar(2 + 5 * u); g.material.color.set(c.f.color).multiplyScalar(1.5 * u) }
         } else if (fam === 'trap and turret') {
-          const m = take('nodes', nodes); if (m) { m.position.copy(c.to); m.position.y += .22; m.rotation.y = b * .8; m.scale.setScalar(Math.max(.01, pop * left)); m.userData.l.color.set(team).multiplyScalar(1.6 + .8 * Math.sin(b * 6)) }
+          const m = take('nodes', nodes); if (m) { m.position.copy(c.to); m.position.y += .22; m.rotation.y = calm ? 0 : b * .8; m.scale.setScalar(Math.max(.01, pop * left)); m.userData.l.color.set(team).multiplyScalar(calm ? 1.8 : (1.6 + .8 * Math.sin(b * 6))) }
         }
       }
-      for (const [k, list] of [['sigils', sigils], ['marks', marks], ['fires', fires], ['trails', trails], ['shells', shells], ['spikes', spikes], ['puffs', puffs], ['nodes', nodes], ['waves', waves]]) for (let i = n[k]; i < list.length; i++) list[i].visible = false
+
+      for (const [k, list] of [['sigils', sigils], ['marks', marks], ['fires', fires], ['trails', trails], ['shells', shells], ['spikes', spikes], ['puffs', puffs], ['nodes', nodes], ['waves', waves], ['rays', aimRays], ['zones', originZones]]) {
+        for (let i = n[k]; i < list.length; i++) list[i].visible = false
+      }
       for (let i = n.orbs; i < orbs.length; i++) orbs[i].visible = halo[i].visible = false
-    }
+      for (let i = n.est; i < estBadges.length; i++) estBadges[i].style.display = 'none'
+      for (let i = n.rep; i < repBadges.length; i++) repBadges[i].style.display = 'none'
+    },
   }
 }
+
 const D = new THREE.Object3D()
 let glow
 function glowTex() {
