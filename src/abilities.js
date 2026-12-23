@@ -14,8 +14,14 @@ export const FAMILY = {
 }
 const SPEED = { recon: 17, flash: 22, 'stun and pull': 18, 'damage zone': 18, 'trap and turret': 9, smoke: 20, control: 20 }
 const ease = THREE.MathUtils.smoothstep
-const v = new THREE.Vector3(), w = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color(), proj = new THREE.Vector3()
+const v = new THREE.Vector3(), w = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color(), proj = new THREE.Vector3(), proj2 = new THREE.Vector3()
 const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
+const SMOKE_ABILITIES = new Set([
+  'dark-cover', 'nebula-dissipate', 'cyber-cage', 'cloudburst',
+  'poison-cloud', 'toxic-screen', 'sky-smoke', 'ruse',
+  'cove', 'high-tide', 'cascade', 'fast-lane',
+])
+const isSmokeAbility = name => SMOKE_ABILITIES.has(String(name || '').toLowerCase().replace(/[\s_]+/g, '-'))
 
 function castPhrase(agent, ability, fam) {
   const who = nice(agent) || 'Player'
@@ -46,7 +52,7 @@ function makeBadge(kind) {
   const b = document.createElement('b')
   b.style.fontWeight = '700'
   const s = document.createElement('span')
-  s.style.cssText = 'display:block;font-size:13px;opacity:.9;font-weight:500'
+  s.style.cssText = 'display:block;font-size:13px;color:#ddd6c8;font-weight:500'
   d.append(b, s)
   document.body.append(d)
   return d
@@ -153,7 +159,9 @@ export function makeAbilities(scene, R, HEX) {
   // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD, players, and tags)
   const estBadges = Array.from({ length: 2 }, () => makeBadge('est'))
   const repBadges = [makeBadge('repeat')]
-  addEventListener('resize', () => { for (const b of [...estBadges, ...repBadges]) b._l1 = '' })
+  const resetBadgeCache = () => { for (const b of [...estBadges, ...repBadges]) b._l1 = '' }
+  addEventListener('resize', resetBadgeCache)
+  document.fonts?.ready?.then(resetBadgeCache).catch(() => {})
 
   // Resolve floor height for an X4 origin cell (supports elevated floors/multi-level maps, not just y=0).
   const floorRay = new THREE.Raycaster()
@@ -233,7 +241,8 @@ export function makeAbilities(scene, R, HEX) {
     return i < 0 ? out.copy(c.path[0]) : out.lerpVectors(c.path[i], c.path[i + 1], x - i)
   }
 
-  // Batch-read all visible HUD panels, player/callout labels, and projected living player bodies ONCE per draw() before writing any badge DOM.
+  // Batch-read all visible HUD panels, player/callout labels, and projected player bodies ONCE per microtask flush
+  // (after hud.draw() has updated .tag/.call/.pop for this exact frame, still before browser layout/paint).
   function snapshotObstacles(camera) {
     const out = []
     for (const s of ['#top > *', '#foot > *', '#story', '#card', '#impact', '#about', '#intro', '#demo']) {
@@ -252,11 +261,28 @@ export function makeAbilities(scene, R, HEX) {
     if (actors && camera) {
       const vw = innerWidth, vh = innerHeight
       for (const a of actors.values()) {
-        if (a.dead) continue
-        proj.set(a.pos.x, a.pos.y + 0.95, a.pos.z).project(camera)
-        if (proj.z > 1 || Math.abs(proj.x) > 1.05 || Math.abs(proj.y) > 1.05) continue
-        const px = (proj.x + 1) / 2 * vw, py = (1 - proj.y) / 2 * vh
-        out.push({ left: px - 26, right: px + 26, top: py - 34, bottom: py + 28 })
+        if (a.dead) {
+          // Keep recently fallen kill victims and their death cross clear during active combat moments.
+          if (a.since > 4) continue
+          proj.set(a.pos.x, a.pos.y + 0.35, a.pos.z).project(camera)
+          if (Math.abs(proj.z) > 1 || Math.abs(proj.x) > 1.05 || Math.abs(proj.y) > 1.05) continue
+          const px = (proj.x + 1) / 2 * vw, py = (1 - proj.y) / 2 * vh
+          out.push({ left: px - 34, right: px + 34, top: py - 28, bottom: py + 28 })
+          continue
+        }
+        // Project feet and head so the obstacle box matches true screen size at any camera zoom or viewport.
+        proj.set(a.pos.x, a.pos.y, a.pos.z).project(camera)
+        proj2.set(a.pos.x, a.pos.y + 1.85, a.pos.z).project(camera)
+        if (Math.abs(proj.z) > 1 || Math.abs(proj2.z) > 1) continue
+        if (Math.abs(proj.x) > 1.08 && Math.abs(proj2.x) > 1.08) continue
+        if (Math.abs(proj.y) > 1.08 && Math.abs(proj2.y) > 1.08) continue
+        const x1 = (proj.x + 1) / 2 * vw, y1 = (1 - proj.y) / 2 * vh
+        const x2 = (proj2.x + 1) / 2 * vw, y2 = (1 - proj2.y) / 2 * vh
+        const h = Math.max(36, Math.abs(y1 - y2))
+        const hw = Math.max(24, h * 0.28)
+        const cx = (x1 + x2) / 2
+        const top = Math.min(y1, y2) - 6, bottom = Math.max(y1, y2) + 8
+        out.push({ left: cx - hw, right: cx + hw, top, bottom })
       }
     }
     return out
@@ -267,7 +293,7 @@ export function makeAbilities(scene, R, HEX) {
   function placeBadge(el, worldPos, camera, colorHex, line1, line2, obstacles, placed) {
     if (document.body.classList.contains('intro')) { el.style.display = 'none'; return false }
     proj.copy(worldPos).project(camera)
-    if (proj.z > 1 || Math.abs(proj.x) > 0.9 || Math.abs(proj.y) > 0.8) { el.style.display = 'none'; return false }
+    if (Math.abs(proj.z) > 1 || Math.abs(proj.x) > 0.9 || Math.abs(proj.y) > 0.8) { el.style.display = 'none'; return false }
     const vw = innerWidth, vh = innerHeight
     const ax = (proj.x + 1) / 2 * vw, ay = (1 - proj.y) / 2 * vh
     if (el._l1 !== line1 || el._l2 !== line2 || el._c !== colorHex) {
@@ -306,7 +332,7 @@ export function makeAbilities(scene, R, HEX) {
       if (!hitsAny(r, obstacles, 6) && !hitsAny(r, placed, 6)) {
         placed.push(r)
         el.style.display = ''
-        el.style.opacity = '0.94'
+        el.style.opacity = '0.96'
         el.style.transform = `translate(${cx.toFixed(1)}px,${by.toFixed(1)}px) translate(-50%,-100%)`
         return true
       }
@@ -315,16 +341,46 @@ export function makeAbilities(scene, R, HEX) {
     return false
   }
 
+  // Defer badge DOM placement to a microtask so it runs right after hud.draw() in the same animation frame
+  // (before browser layout/paint), eliminating any 1-frame lag against moving .tag/.call/.pop labels.
+  const estPool = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), color: '', l1: '', l2: '' }))
+  const repPool = Array.from({ length: 6 }, () => ({ pos: new THREE.Vector3(), color: '', l1: '', l2: '' }))
+  let estWant = 0, repWant = 0, flushCamera = null, flushQueued = false
+
+  function flushBadges() {
+    flushQueued = false
+    const camera = flushCamera
+    if (!camera || (!estWant && !repWant)) {
+      for (const b of estBadges) b.style.display = 'none'
+      for (const b of repBadges) b.style.display = 'none'
+      return
+    }
+    const maxEst = innerWidth <= 800 ? 1 : estBadges.length
+    const obstacles = snapshotObstacles(camera)
+    const placed = []
+    let eOut = 0, rOut = 0
+    for (let i = 0; i < estWant && eOut < maxEst; i++) {
+      const p = estPool[i]
+      if (placeBadge(estBadges[eOut], p.pos, camera, p.color, p.l1, p.l2, obstacles, placed)) eOut++
+    }
+    for (let i = 0; i < repWant && rOut < repBadges.length; i++) {
+      const p = repPool[i]
+      if (placeBadge(repBadges[rOut], p.pos, camera, p.color, p.l1, p.l2, obstacles, placed)) rOut++
+    }
+    for (let i = eOut; i < estBadges.length; i++) estBadges[i].style.display = 'none'
+    for (let i = rOut; i < repBadges.length; i++) repBadges[i].style.display = 'none'
+  }
+
   return {
     casts,
     repeats,
     draw(t, camera) {
       const calm = reducedMotion()
       const isMapMode = (typeof window !== 'undefined' && window.__replay?.S?.mode === 'map') || Boolean(document.querySelector('#modes [data-m="map"].on'))
-      const maxEst = innerWidth <= 800 ? 1 : estBadges.length
-      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0, est: 0, rep: 0 }
-      const obstacles = snapshotObstacles(camera)
-      const placed = []
+      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0 }
+      estWant = 0
+      repWant = 0
+      flushCamera = camera
       const take = (k, list) => n[k] < list.length ? (list[n[k]].visible = true, list[n[k]++]) : null
 
       // Track active casts so landing badges get placement priority and matching X4 cells rise to the top.
@@ -419,18 +475,12 @@ export function makeAbilities(scene, R, HEX) {
               const u = m.material.uniforms
               u.c.value.set(team); u.a.value = 1.05 * left; u.k.value = calm ? 0.2 : b; u.dash.value = 1
             }
-            if (!isMapMode && n.est < maxEst && left > 0.2) {
-              const ok = placeBadge(
-                estBadges[n.est],
-                w.copy(c.to).add(v.set(0, 0.5, 0)),
-                camera,
-                team,
-                `Estimated landing: ${nice(c.e.ability)}`,
-                `${c.who || nice(c.agent)}, ${sideWord}`,
-                obstacles,
-                placed
-              )
-              if (ok) n.est++
+            if (!isMapMode && estWant < estPool.length && left > 0.2) {
+              const p = estPool[estWant++]
+              p.pos.copy(c.to); p.pos.y += 0.5
+              p.color = team
+              p.l1 = `Estimated landing: ${nice(c.e.ability)}`
+              p.l2 = [c.who || nice(c.agent), sideWord].filter(Boolean).join(', ')
             }
           }
           continue
@@ -446,18 +496,12 @@ export function makeAbilities(scene, R, HEX) {
             const u = m.material.uniforms
             u.c.value.set(team); u.a.value = 1.3 * left; u.k.value = calm ? 0.2 : b; u.dash.value = isHit ? 0 : 1
           }
-          if (!isMapMode && n.est < maxEst && left > 0.2) {
-            const ok = placeBadge(
-              estBadges[n.est],
-              w.copy(c.to).add(v.set(0, 0.55, 0)),
-              camera,
-              team,
-              `${isHit ? 'Hit' : 'Estimated landing'}: ${nice(c.e.ability)}`,
-              `${c.who || nice(c.agent)}, ${sideWord}`,
-              obstacles,
-              placed
-            )
-            if (ok) n.est++
+          if (!isMapMode && estWant < estPool.length && left > 0.2) {
+            const p = estPool[estWant++]
+            p.pos.copy(c.to); p.pos.y += 0.55
+            p.color = team
+            p.l1 = `${isHit ? 'Hit' : 'Estimated landing'}: ${nice(c.e.ability)}`
+            p.l2 = [c.who || nice(c.agent), sideWord].filter(Boolean).join(', ')
           }
         }
         if (fam === 'recon') {
@@ -516,23 +560,16 @@ export function makeAbilities(scene, R, HEX) {
         z.userData.lines.material.opacity = 0.65 * cell.fade * pulse
         z.userData.fill.material.color.set(teamHex)
         z.userData.fill.material.opacity = 0.09 * cell.fade * pulse
-        if (!isMapMode && innerWidth > 520 && n.rep < repBadges.length && cell.fade > 0.35) {
+        if (!isMapMode && innerWidth > 520 && innerHeight > 480 && repWant < repPool.length && cell.fade > 0.35) {
           cell.groups.sort((a, b) => b.rounds - a.rounds)
           const top = cell.groups[0]
           const matchedCast = casts.find(c => c.e.ability === top.ability)
-          const fam = matchedCast?.e?.family ?? (/smoke|cover|cloud|orb|screen/i.test(top.ability) && !/slow/i.test(top.ability) ? 'smoke' : '')
-          const title = `${castPhrase(top.agent, top.ability, fam)}, ${top.rounds} rounds`
-          const ok = placeBadge(
-            repBadges[n.rep],
-            w.copy(cell.pos).add(v.set(0, 0.35, 0)),
-            camera,
-            teamHex,
-            title,
-            '',
-            obstacles,
-            placed
-          )
-          if (ok) n.rep++
+          const fam = matchedCast?.e?.family ?? (isSmokeAbility(top.ability) ? 'smoke' : '')
+          const p = repPool[repWant++]
+          p.pos.copy(cell.pos); p.pos.y += 0.35
+          p.color = teamHex
+          p.l1 = `${castPhrase(top.agent, top.ability, fam)}, ${top.rounds} ${top.rounds === 1 ? 'round' : 'rounds'}`
+          p.l2 = ''
         }
       }
 
@@ -540,8 +577,10 @@ export function makeAbilities(scene, R, HEX) {
         for (let i = n[k]; i < list.length; i++) list[i].visible = false
       }
       for (let i = n.orbs; i < orbs.length; i++) orbs[i].visible = halo[i].visible = false
-      for (let i = n.est; i < estBadges.length; i++) estBadges[i].style.display = 'none'
-      for (let i = n.rep; i < repBadges.length; i++) repBadges[i].style.display = 'none'
+      if (!flushQueued) {
+        flushQueued = true
+        queueMicrotask(flushBadges)
+      }
     },
   }
 }

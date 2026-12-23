@@ -390,6 +390,16 @@ if (!hasDemo) {
         if (est.some(t => /Est(imated|\.) landing/i.test(t))) sawEst = true
         const hudIssues = await page.evaluate(layoutAudit)
         assert(hudIssues.length === 0, `reduced-motion layout issues on ${probe.map}: ${hudIssues.join('; ')}`)
+        // Rapid single-frame scrubbing check (catches 1-frame badge vs .tag/.call race conditions)
+        if (probe === list[0]) {
+          for (let step = 0; step < 12; step++) {
+            const st = Math.max(0, probe.t - 1 + step * 0.4)
+            await page.evaluate(t => { window.__replay.seek(t) }, st)
+            await page.evaluate(() => new Promise(r => requestAnimationFrame(r)))
+            const scrubIssues = await page.evaluate(layoutAudit)
+            assert(scrubIssues.length === 0, `rapid-scrub layout issues on ${probe.map} at t=${st.toFixed(1)}: ${scrubIssues.join('; ')}`)
+          }
+        }
         // Also verify Whole map mode (leader-line .tag columns vs utility badges)
         await page.click('#modes [data-m="map"]')
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))))
