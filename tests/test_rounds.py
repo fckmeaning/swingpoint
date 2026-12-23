@@ -57,3 +57,24 @@ def test_rejected(raw,tmp_path,monkeypatch):
         intake.store(io.BytesIO(raw),len(raw))
     assert not list(tmp_path.iterdir())
 
+
+
+def test_revived_player_can_die_again():
+    r = example()
+    p = '790'
+    r['events'] = [dict(t=t,kind=k,target=p) for t,k in [(6,'kill'),(12,'revive'),(18,'kill')]]
+    assert decisions.life_changes(r['events'])[p] == [6,12,18]
+    path = tactics.facts(r)['path'][:,0]
+    assert np.isfinite(path[4]).all() and np.isnan(path[5]).all()
+    assert np.isfinite(path[11]).all() and np.isnan(path[17]).all()
+
+
+@pytest.mark.parametrize('end',[75,75.5,75.75])
+def test_terminal_curve_survives_downsampling(end):
+    r = example()
+    r['events'] = []
+    r['win'].update(t=end,type='timeExpired')
+    curve = export_round.curve(r,demo.DemoOdds(),0)
+    assert curve[-1] == [end,0.] and curve[-2][1] > 0
+    data = dict(curve=curve,events=[],p0=.54)
+    assert intake.moments(r,data,{})['curve'][-1]==[end,0.]

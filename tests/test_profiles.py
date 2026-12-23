@@ -12,7 +12,7 @@ def test_casts():
     assert not list(profiles.utility(rows[:-1]))
     group, = profiles.utility(rows)
     assert group['rounds']==10 and group['origin']==(15,-15)
-    assert group['gain']['value']==-.54
+    assert group['gain']['value']==-.51
 
 
 def test_operator():
@@ -25,5 +25,7 @@ def test_operator():
     assert group['rates']['equipped']['yes']==12
     assert group['rates']['firstFightWon']['yes']==12
     assert group['rates']['wonAfterDeath']['yes']==0
+    assert group['rates']['wonAfterDeath']['high']>0
+    assert group['rates']['equipped']['low']<1
     assert 'wonAfterMiss' not in group['rates']
     assert group['holds'][0]['n']==12

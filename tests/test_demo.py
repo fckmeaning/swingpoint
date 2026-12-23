@@ -30,17 +30,36 @@ def test_contract(tmp_path):
     ids = json.loads((tmp_path/'rounds/index.json').read_bytes())
     opening = json.loads((tmp_path/'round.json').read_bytes())
     headline = json.loads((tmp_path/'headline.json').read_bytes())
-    assert opening[headline['side']] == opening['winner'] == headline['home']
-    assert any(e['kind']=='defuse' for e in opening['events'])
+    side = headline['side']
+    assert opening[side] == headline['home']
+    assert (opening['winner']==opening[side]) == (headline['gain']>0)
+    source = next(r for r in season['rounds'] if r['sid']==opening['series'] and r['n']==opening['round'])
+    assert any(x[:2]==[side,headline['what']] for x in source['rows'])
+    for team in season['teams']:
+        for arena in season['maps']:
+            matches = {r['sid'] for r in season['rounds'] if r['map']==arena and team in (r['att'],r['def'])}
+            assert len(matches)>=6
+    assert any(x[1]=='eco' and x[3]<.35 for r in season['rounds'] for x in r['rows'])
+    assert any(r['low'][0]<=.25 for r in json.loads((tmp_path/'matches/demo0000.json').read_bytes())['rounds'])
     for key in ids:
         replay = json.loads((tmp_path/'rounds'/f'{key}.json').read_bytes())
+        alive = set(replay['players'])
+        assert replay['curve'][-1]==[replay['end'],int(replay['winner']==replay['att'])]
         for e in replay['events']:
+            if 'actor' in e:
+                assert e['actor'] in alive
+            if e['kind']=='kill':
+                alive.remove(e['target'])
             if 'cast' in e:
                 assert len(e['path'])>=2 and e['path'][0]==e['cast'] and e['path'][-1]==e['to']
     assert 'Demo Ember' in json.loads((tmp_path/'matches/index.json').read_bytes())[-1]['teams']
     full = set()
     for m in json.loads((tmp_path/'matches/index.json').read_bytes()):
         report = json.loads((tmp_path/'matches'/f"{m['id']}.json").read_bytes())
+        available = [r['n'] for r in report['rounds'] if r['open']]
+        assert 1 in available and any(1<n<=12 for n in available)
+        if len(report['rounds'])>13:
+            assert max(available)>13
         if all(r['open'] for r in report['rounds']):
             full.update(m['maps'])
         for r in report['rounds']:

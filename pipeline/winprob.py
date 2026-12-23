@@ -51,7 +51,7 @@ def states(r):
     return [s for s in out if not over(s)]
 
 
-def elo_before():
+def elo_before(exclude=()):
     """Team strength before every series, from earlier results only."""
     games = defaultdict(list)
     for g in ingest.valid_games().values():
@@ -61,6 +61,9 @@ def elo_before():
     for sid in order:
         a, b = games[sid][0]["team1_id"], games[sid][0]["team2_id"]
         before[sid] = {a: rating[a], b: rating[b]}
+        # A held-out outcome must not enter later training rows through Elo.
+        if sid in exclude:
+            continue
         won = total = 0
         for g in games[sid]:
             for side in ("1", "2"):
@@ -85,7 +88,7 @@ def load():
             diff = elo[sid].get(r["att"], 0) - elo[sid].get(r["def"], 0)
             st = states(r)
             for s in st:
-                rows.append((k, sid, r["map"], float(r["att_won"]), 1 / len(st), features(s, diff)))
+                rows.append((k, sid, r["map"], float(r["att_won"]), 1 / len(st), features(s, diff), r["att"]))
     return order, rows
 
 
@@ -129,7 +132,28 @@ def ece(y, p, w, bins=15):
     return float(out)
 
 
-def crossfit(sids, X, y, weights):
+SIGNS = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
+
+
+def tree(leaves=15, lr=.08, iters=150):
+    return HistGradientBoostingClassifier(
+        learning_rate=lr, max_iter=iters, max_leaf_nodes=leaves, min_samples_leaf=200,
+        l2_regularization=5., monotonic_cst=SIGNS, early_stopping=False, random_state=7)
+
+
+def fold_strengths(sids, attackers, excluded):
+    """Rebuild the pre-match feature with no updates from this test fold."""
+    _, before = elo_before(exclude=excluded)
+    differences = {}
+    for sid, teams in before.items():
+        (a, ra), (b, rb) = teams.items()
+        differences[sid,a] = (ra-rb)/400
+        differences[sid,b] = (rb-ra)/400
+    return np.fromiter((differences.get((s,a),0.) for s,a in zip(sids,attackers)),
+                       dtype=float,count=len(sids))
+
+
+def crossfit(sids, X, y, weights, attackers=None):
     """A fixed estimator avoids selecting a model on the held-out outcomes."""
     unique, inverse = np.unique(sids, return_inverse=True)
     count = min(5, len(unique))
@@ -139,9 +163,17 @@ def crossfit(sids, X, y, weights):
     models, predicted = [], np.empty(len(y))
     for i in range(count):
         train = folds != i
-        model = Table().fit(X[train], y[train], weights[train])
+        if len(unique)>=10 and train.sum()>=400 and np.unique(y[train]).size==2:
+            training = X[train]
+            if attackers is not None:
+                training[:,-1] = fold_strengths(sids[train],attackers[train],set(unique[i::count]))
+            model = tree().fit(training, y[train], sample_weight=weights[train])
+            del training
+            predicted[~train] = monotone(model,X[~train])
+        else:
+            model = Table().fit(X[train], y[train], weights[train])
+            predicted[~train] = model.predict(X[~train])
         models.append(model)
-        predicted[~train] = model.predict(X[~train])
     return ({str(s): models[i % count] for i,s in enumerate(unique)}, predicted)
 
 
@@ -163,27 +195,36 @@ def main():
     sid = np.array([r[1] for r in rows])
     y, w = np.array([r[3] for r in rows]), np.array([r[4] for r in rows])
     X = np.array([r[5] for r in rows], dtype=float)
-    held, pred = crossfit(sid, X, y, w)
-    summary = accuracy(sid, y, pred, w, "out-of-fold table")
+    attackers = np.array([r[6] for r in rows],dtype=object)
+    del rows
+    held, pred = crossfit(sid, X, y, w, attackers)
+    del attackers
+    kinds = {"table" if isinstance(m, Table) else "trees" for m in held.values()}
+    summary = accuracy(sid, y, pred, w, "out-of-fold " + " + ".join(sorted(kinds)))
     target = ingest.ROOT / "public" / "data" / "accuracy.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(summary), encoding="utf-8")
+    # The separate upload-model validation cannot split very small seasons.
+    if kinds == {"table"}:
+        model = Table().fit(X,y,w)
+        MODEL.parent.mkdir(parents=True, exist_ok=True)
+        MODEL.write_bytes(pickle.dumps(dict(held=held,kind="table",trees=None,cal=None,table=model)))
+        REPORT.write_text(json.dumps(dict(shipped="table",season=summary)),encoding="utf-8")
+        return
     present = np.unique(k)
     c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
     tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
-    print("states", len(rows), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
+    print("states", len(X), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
 
     table = Table().fit(X[tr], y[tr], w[tr])
     logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
     logit.fit(X[tr], y[tr], logisticregression__sample_weight=w[tr])
     # More attackers, health, money or strength can never lower the attackers' chance.
-    signs = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
     best = None
     for leaves in (7, 15, 31):
         for lr in (0.03, 0.08):
             for iters in (150, 300, 600):
-                clf = HistGradientBoostingClassifier(learning_rate=lr, max_iter=iters, max_leaf_nodes=leaves, min_samples_leaf=200,
-                                                     l2_regularization=5.0, monotonic_cst=signs, early_stopping=False, random_state=7)
+                clf = tree(leaves,lr,iters)
                 clf.fit(X[tr], y[tr], sample_weight=w[tr])
                 score = np.average(logloss(y[va], monotone(clf, X[va])), weights=w[va])
                 if best is None or score < best[0]:
@@ -244,11 +285,17 @@ class Odds:
     def __init__(self, sid=None, *, upload=False):
         m = saved()
         if sid is not None and (not upload or str(sid) in m["held"]):
-            self.kind, self.table = "table", m["held"][str(sid)]
+            model = m["held"][str(sid)]
+            if isinstance(model, Table):
+                self.kind, self.table = "table", model
+            else:
+                self.kind, self.trees, self.cal = "trees", model, None
             return
         self.kind, self.trees, self.cal, self.table = m["kind"], m["trees"], m["cal"], m["table"]
 
     def many(self, sts, elo=0.0):
+        if not len(sts):
+            return np.empty(0)
         X = np.array([features(s, elo) for s in sts], dtype=float)
         p = self.table.predict(X) if self.kind == "table" else monotone(self.trees, X)
         if self.kind == "trees" and self.cal is not None:
