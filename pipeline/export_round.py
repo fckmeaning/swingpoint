@@ -377,6 +377,44 @@ def batch(job):
     return rows
 
 
+def write_opening(data, tid, keys):
+    """Finish the team export with a matching intro, including for unranked teams."""
+    import coach
+
+    available = set(keys)
+    if not available:
+        raise ValueError(f"No replay rounds for team {tid}. Check --team against the season.")
+    season = data / "coach.json"
+    summary = json.loads(season.read_bytes()) if season.is_file() else {"rounds":[]}
+    headline = data / "headline.json"
+    finding = coach.headline(summary, headline, home=tid)
+    candidates = []
+    if finding:
+        side, what = finding["side"], finding["what"]
+        for row in summary["rounds"]:
+            key = f'{row["game"][:8]}_{row["n"]}'
+            if key not in available or row[side]!=tid:
+                continue
+            if what != "map:"+row["map"] and not any(x[:2]==[side,what] for x in row["rows"]):
+                continue
+            supports = (row["won"]==(side=="att"))==(finding["gain"]>0)
+            if supports:
+                candidates.append((len(row["kills"]),key))
+    if candidates:
+        key = max(candidates)[1]
+    else:
+        # A round can be watchable even when the season evidence is inconclusive.
+        headline.unlink(missing_ok=True)
+        key = min(available)
+    replay = json.loads((data/"rounds"/f"{key}.json").read_bytes())
+    if tid not in (replay["att"],replay["def"]):
+        raise ValueError(f"Replay {key} does not include team {tid}")
+    replay["home"] = tid
+    temp = data/"round.json.tmp"
+    temp.write_bytes(json.dumps(replay,separators=(",",":")).encode())
+    temp.replace(data/"round.json")
+
+
 def team(tid):
     from collections import defaultdict
     from concurrent.futures import ProcessPoolExecutor
@@ -390,10 +428,15 @@ def team(tid):
     with ProcessPoolExecutor(8) as pool:
         rows = [x for part in pool.map(batch, work) for x in part]
     bad = [r for r in rows if r[2]]
-    (ingest.ROOT / "public" / "data" / "rounds" / "index.json").write_text(json.dumps(sorted(r[0] for r in rows if not r[2])), encoding="utf-8")
+    data = ingest.ROOT / "public" / "data"
     print("rounds", len(rows) - len(bad), "failed", len(bad), bad[:5], "track steps", sum(r[3] for r in rows), "through walls", sum(r[4] for r in rows))
     if bad:
         raise RuntimeError(f"{len(bad)} replay exports failed")
+    keys = sorted(r[0] for r in rows)
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate replay IDs in team export")
+    write_opening(data,tid,keys)
+    (data/"rounds"/"index.json").write_text(json.dumps(keys),encoding="utf-8")
     for m in jobs:
         print(m, "rounds", sum(r[1] == m for r in rows), "through walls", sum(r[4] for r in rows if r[1] == m))
 
