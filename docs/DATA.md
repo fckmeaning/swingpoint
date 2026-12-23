@@ -35,3 +35,10 @@ Replay players carry name, team, agent, role, loadout (credits), armor, items, o
 
 Each metric gives value, low and high (95% match-clustered interval). Accuracy uses attack probability >= 0.5. Brier is mean squared probability error. Season scoring holds entire matches out across five folds, weighting states equally within each round. New uploads outside the season use the shipped model. Demo metrics evaluate only initial scripted odds. Real results and before/after comparisons are **not measured** here.
 The site reader estimates which area **conditional on a plant**. Rounds without plants have no target, no site prediction and no readable_20 result. It cannot predict whether a plant will occur.
+
+## Repeated utility
+| File | Fields | Example |
+| --- | --- | --- |
+| utility.json | demo groups | groups = [] |
+
+Each group gives team, map, side, agent, ability, origin (10 m feed cell centre), start (10 s window), rounds, matches, won, odds, gain {value,low,high}. First cast per round per group only. Minimum 10 rounds across 3 matches. Gain is win rate minus pre-cast chance with a match-clustered 95% interval. This is descriptive. The origin says nothing about landing position.

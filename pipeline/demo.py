@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 import coach
+import profiles
 import decisions
 import export_round
 import intake
@@ -146,6 +147,7 @@ def generate(root=ROOT):
                            openings=[[[x,y+2*i] for i in range(-2,3)] for x in (16,-2) for _,y in SITES]))
     season = dict(demo=True,teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
+    uses = []
     for k in range(24):
         game,date = f'demo{k:04}',f'2026-01-{k+1:02}'
         pair = [('79','80'),('81','79'),('80','81')][k%3]
@@ -158,6 +160,7 @@ def generate(root=ROOT):
             fast = att=='79' or rng.random()<.25
             site = 0 if att=='79' else rng.randrange(2)
             r,tracks = fixture(rng,game,n,att,defense,won,site,fast)
+            uses.extend(profiles.casts(r,odds,{}))
             score[r['win']['team']] += 1
             seen = dict(open=site+2*int(not fast),site=site,plant=40,known=None)
             def observations(r):
@@ -203,6 +206,7 @@ def generate(root=ROOT):
                      if x['team']!=h['team'] and x['what']==h['what'] and x['side']==h['side']]
             h['usual'] = round(h['n']*sum(x['yes'] for x in peers)/sum(x['n'] for x in peers),1)
         save(root/'matches'/f"{report['id']}.json",report)
+    profiles.write(root,uses,True)
     save(root/'coach.json',season)
     save(root/'rounds/index.json',ids)
     save(root/'matches/index.json',index)
