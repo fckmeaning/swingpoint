@@ -82,16 +82,26 @@ def arena(root,name,variant):
 class DemoOdds:
     kind = 'Demo rule'
     def many(self, states, elo=0):
-        return [s.get('final',max(.04,min(.96,.54+.04*(s['att']-s['def'])+.065*(s['plant'] is not None)))) for s in states]
+        def chance(state):
+            if 'final' in state:
+                return state['final']
+            gap = state['att']-state['def']
+            # Being three players down matters far more than the opening duel.
+            advantage = gap*(.12 if state['plant'] is None else .15)
+            # Compare per-survivor kit to avoid charging twice for lost players.
+            kit = state['att_load']/max(1,state['att'])-state['def_load']/max(1,state['def'])
+            economy = max(-.2,min(.2,kit/16000))
+            return max(.04,min(.96,.51+advantage+economy+.115*(state['plant'] is not None)))
+        return [chance(s) for s in states]
 
 
-def fixture(rng, game, n, att, defense, won, site, fast, arena_name='relay', varied=False):
+def fixture(rng, game, n, att, defense, won, site, fast, arena_name='relay', varied=False, eco=None):
     players, tracks, snaps, events = {}, {}, [], []
     lane = SITES[site][1]
     for team in (att,defense):
         for i,agent in enumerate(AGENTS):
             p = team+str(i)
-            item = 'classic' if n in (1,13) else 'operator' if i==0 and n%(5 if team in ('80','84') else 3) else 'vandal'
+            item = 'classic' if n in (1,13) or team==eco else 'operator' if i==0 and n%(5 if team in ('80','84') else 3) else 'vandal'
             players[p] = dict(team=team,name=NAMES[(int(team)-79)*5+i],agent=agent,
                               items=[item],armor=0 if item=='classic' else 50,
                               loadout={'classic':800,'operator':5700,'vandal':3900}[item])
@@ -166,19 +176,63 @@ def fixture(rng, game, n, att, defense, won, site, fast, arena_name='relay', var
             end,how = 54,'opponentEliminated'
         events[-1]['after']['final'] = int(won)
     else:
-        event(40,'plant',a[2])
-        event(50,'kill',a[1],b[1])
-        event(54,'kill',a[3],b[2])
-        for j,victim in enumerate([1,3,4]):
-            event(58+4*j,'kill',b[4],a[victim])
-        event(72,'kill',a[2],b[3])
-        if not won:
-            event(76,'kill',b[4],a[2])
-        end,how = 84,'bombExploded' if won else 'bombDefused'
-        event(end,'explode' if won else 'defuse',None if won else b[4])
+        # Use an independent stream so tactical detail cannot change season outcomes.
+        play = random.Random(f'{game}-{n}-retake')
+        plant = (play.choice([32,36,40]) if fast else play.choice([40,42])) if varied else 40
+        event(plant,'plant',a[2])
+        if varied:
+            # The four surviving players can trade, hold an advantage or clutch.
+            attackers, defenders = a[1:], b[1:]
+            # Score the fight before resolving the spike. Players can save a
+            # weapon on either side, so a defuse need not imply a forced 1v1.
+            exchanges = [False]*play.randrange(1,4)+[True]*play.randrange(1,4)
+            play.shuffle(exchanges)
+            times = sorted(play.sample(range(plant+4,plant+37,2),len(exchanges)))
+            for when,attack_kill in zip(times,exchanges):
+                shooters,victims = (attackers,defenders) if attack_kill else (defenders,attackers)
+                event(when,'kill',play.choice(shooters),victims.pop(play.randrange(len(victims))))
+            # Surviving attackers fall back after losing control of the site.
+            if not won:
+                for p in attackers:
+                    track = tracks[p]
+                    retreat = max(54,times[-1])
+                    if retreat>54:
+                        track.append([retreat,*track[-1][1:]])
+                    track.append([retreat+7,track[-1][1],0,12])
+            b = defenders
+        else:
+            event(50,'kill',a[1],b[1])
+            event(54,'kill',a[3],b[2])
+            for j,victim in enumerate([1,3,4]):
+                event(58+4*j,'kill',b[4],a[victim])
+            event(72,'kill',a[2],b[3])
+            if not won:
+                event(76,'kill',b[4],a[2])
+        end = (plant+45 if won else max(54,events[-1]['t'])+8) if varied else 84
+        how = 'bombExploded' if won else 'bombDefused'
+        event(end,'explode' if won else 'defuse',None if won else b[-1])
     win = dict(t=end,type=how,team=att if won else defense)
     return dict(game=game,series=game,n=n,map=arena_name,att=att,att_won=won,win=win,start=start,
                 players=players,events=events,snaps=snaps,t0=(n-1)*115,**{'def':defense}),tracks
+
+
+def replay_indices(rounds, replays, full):
+    if full:
+        return range(len(rounds))
+    selected = {0}
+    # Keep a full-buy example from each half and a different finish.
+    def rank(i):
+        r = rounds[i]
+        sniper = any('operator' in p['items'] for p in replays[i]['players'].values())
+        return (sniper, r['how'] not in {rounds[j]['how'] for j in selected},
+                any(step['with']=='operator' for step in r['steps']), -r['low'][0], -i)
+    for candidates in (range(1,12),range(13,len(rounds))):
+        if candidates:
+            selected.add(max(candidates,key=rank))
+    remaining = [i for i,r in enumerate(rounds) if r['how'] not in {rounds[j]['how'] for j in selected}]
+    if remaining:
+        selected.add(max(remaining,key=rank))
+    return sorted(selected)
 
 
 def generate(root=ROOT):
@@ -192,31 +246,38 @@ def generate(root=ROOT):
     maps = {name:maps['relay'] for name in arenas}
     season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
+    lows = {}
     uses, ops = [], []
     rotation = list(TEAMS)
     schedule = []
-    for week in range(16):
+    for week in range(18):
         schedule.extend((rotation[j],rotation[-1-j]) for j in range(3))
         rotation = rotation[:1]+rotation[-1:]+rotation[1:-1]
     for k,pair in enumerate(schedule):
         arena_name = arenas[k//3%3]
         game,date = f'demo{k:04}',str(calendar(2026,1,1)+timedelta(days=k))
         teams = {p:TEAMS[p] for p in pair}
-        raw = []
+        raw, replays = [], []
         score, rounds, habits = Counter(), [], defaultdict(list)
         while max(score.values(),default=0)<13 or abs(score[pair[0]]-score[pair[1]])<2:
             n = len(rounds)+1
             att,defense = pair if n<=12 or (n>24 and n%2) else pair[::-1]
-            won = rng.random() < (.48 if defense=='79' else .58)
+            eco = None
+            if n in (2,14):
+                eco = next(team for team in pair if team!=raw[-1]['win']['team'])
+            elif n in (6,18):
+                eco = min(pair,key=score.get) if len(score)==2 else None
+            adjustment = -.2 if eco==att else .2 if eco==defense else 0.
+            won = rng.random() < (.48 if defense=='79' else .58)+adjustment
             fast = att=='79' or rng.random()<{'80':.05,'81':.75,'82':.12,'83':.35,'84':.55}[att]
             site = 0 if att=='79' else int(rng.random()<{'80':.9,'81':.5,'82':.25,'83':.86,'84':.12}[att])
-            r,tracks = fixture(rng,game,n,att,defense,won,site,fast,arena_name,True)
+            r,tracks = fixture(rng,game,n,att,defense,won,site,fast,arena_name,True,eco)
             raw.append(r)
             uses.extend(profiles.casts(r,odds,{}))
             score[r['win']['team']] += 1
             seen = dict(open=site+2*int(not fast))
             if r['win']['type'].startswith('bomb'):
-                seen.update(site=site,plant=40,known=None)
+                seen.update(site=site,plant=next(e['t'] for e in r['events'] if e['kind']=='plant'),known=None)
             def observations(r):
                 return decisions.scan(r)+[('att','rush',fast,r['start'],20,None,None)],seen
             row, = coach.rows_of(game,{},[r],odds,observations)
@@ -242,12 +303,16 @@ def generate(root=ROOT):
                         clock=round(clock,4),curve=export_round.curve(r,odds,0),events=ev,tracks=tracks,
                         players={p:dict(v,role=ROLE[v['agent']],rating=None,swing={a:round(b,4) for a,b in swing[p].items()})
                                  for p,v in r['players'].items()},att=att,**{'def':defense})
-            rounds.append(dict(intake.moments(r,data,swing),seen=seen,open=k in (0,3,6) or n==1))
-            if k in (0,3,6) or n==1:
-                save(root/'rounds'/f'{key}.json',data)
-                if not ids:
-                    save(root/'round.json',data)
-                ids.append(key)
+            rounds.append(dict(intake.moments(r,data,swing),seen=seen,open=False))
+            replays.append(data)
+        for i in replay_indices(rounds,replays,k in (0,3,6)):
+            key = rounds[i]['id']
+            rounds[i]['open'] = True
+            save(root/'rounds'/f'{key}.json',replays[i])
+            if not ids:
+                save(root/'round.json',replays[i])
+            ids.append(key)
+            lows[key] = rounds[i]['low'][0]
         ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[arena_name],rounds=n))
@@ -266,7 +331,16 @@ def generate(root=ROOT):
     profiles.write_operators(root,ops,True)
     profiles.write(root,uses,True)
     save(root/'coach.json',season)
-    save(root/'rounds/index.json',ids)
+    # Only retire obsolete replay files previously emitted by this generator.
+    manifest = root/'rounds/index.json'
+    if manifest.exists():
+        import re
+        for key in set(json.loads(manifest.read_bytes()))-set(ids):
+            if re.fullmatch(r'demo[0-9]{4}_[0-9]+',key):
+                path = root/'rounds'/f'{key}.json'
+                if path.is_file() and json.loads(path.read_bytes()).get('demo') is True:
+                    path.unlink()
+    save(manifest,ids)
     save(root/'matches/index.json',index[1:]+index[:1])
     import numpy as np
     from winprob import accuracy
@@ -282,7 +356,10 @@ def generate(root=ROOT):
                       f"{row['game']}_{row['n']}" in ids and
                       any(x[:2]==[side,headline['what']] for x in row['rows'])]
         if candidates:
-            best = max(candidates,key=lambda row: (row['won']==(side=='att'))==(headline['gain']>0))
+            def example_score(row):
+                supports = (row['won']==(side=='att'))==(headline['gain']>0)
+                return supports, -lows[f"{row['game']}_{row['n']}"]
+            best = max(candidates,key=example_score)
             replay = json.loads((root/'rounds'/f"{best['game']}_{best['n']}.json").read_bytes())
             save(root/'round.json',dict(replay,home=home))
 

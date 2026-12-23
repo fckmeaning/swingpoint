@@ -105,7 +105,13 @@ def operators(rows):
             if len(items)<10 or len(set(ids))<3:
                 return None
             q = interval(np.array(values,float),ids)
-            q['low'] = max(0,q['low'])
+            # Identical outcomes otherwise give a false zero-width interval.
+            # Keep the wider bounds from the clustered and Wilson intervals.
+            n, z, p = len(items), 1.96, q['value']
+            center = (n*p+z*z/2)/(n+z*z)
+            radius = z*sqrt(n*p*(1-p)+z*z/4)/(n+z*z)
+            q['low'] = max(0,min(q['low'],center-radius))
+            q['high'] = min(1,max(q['high'],center+radius))
             return dict(q,n=len(items),matches=len(set(ids)),yes=sum(values))
         rates = {k:rate(v) for k,v in metrics.items() if k!='holds'}
         if not rates['equipped']:
