@@ -16,7 +16,12 @@ const SPEED = { recon: 17, flash: 22, 'stun and pull': 18, 'damage zone': 18, 't
 const ease = THREE.MathUtils.smoothstep
 const v = new THREE.Vector3(), w = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color(), proj = new THREE.Vector3()
 const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
-const signedPct = x => `${x < 0 ? '−' : '+'}${Math.abs(x * 100).toFixed(0)} pts`
+
+function castPhrase(agent, ability, fam) {
+  const who = nice(agent) || 'Player'
+  if (fam === 'smoke') return `${who} smokes from here`
+  return `${who} uses ${nice(ability)} from here`
+}
 
 const noise = `float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);} float fb(vec2 p){return ns(p)*.55+ns(p*2.1+3.)*.3+ns(p*4.3+9.)*.15;}`
@@ -31,16 +36,17 @@ function makeBadge(kind) {
   const d = document.createElement('div')
   d.dataset.utilBadge = kind
   d.style.cssText = [
-    'position:fixed', 'left:0', 'top:0', 'pointer-events:none', 'z-index:2', 'display:none',
-    'font:600 11px/1.25 "Overpass Variable",system-ui,sans-serif', 'letter-spacing:.01em',
-    'color:#f4f0e6', 'background:rgba(16,22,25,.88)', 'border:1px solid rgba(255,255,255,.18)',
-    'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:5px', 'padding:3px 7px',
-    'white-space:nowrap', 'box-shadow:0 2px 8px rgba(0,0,0,.35)',
+    'position:fixed', 'left:0', 'top:0', 'pointer-events:none', 'z-index:1', 'display:none',
+    'font:650 13px/1.3 "Overpass Variable",system-ui,sans-serif', 'letter-spacing:.005em',
+    'color:#f6f2e8', 'background:rgba(15,21,24,.95)', 'border:1px solid rgba(255,255,255,.26)',
+    'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:6px', 'padding:5px 9px',
+    'white-space:nowrap', 'max-width:min(320px,calc(100vw - 24px))', 'overflow:hidden', 'text-overflow:ellipsis',
+    'box-shadow:0 3px 10px rgba(0,0,0,.44)',
   ].join(';')
   const b = document.createElement('b')
   b.style.fontWeight = '700'
   const s = document.createElement('span')
-  s.style.cssText = 'display:block;font-size:10px;opacity:.82;font-weight:500'
+  s.style.cssText = 'display:block;font-size:13px;opacity:.9;font-weight:500'
   d.append(b, s)
   document.body.append(d)
   return d
@@ -144,9 +150,10 @@ export function makeAbilities(scene, R, HEX) {
   const aimRays = pool(6, makeAimRay)
   const originZones = pool(6, makeOriginZoneMesh)
 
-  // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD and player tags)
-  const estBadges = Array.from({ length: 4 }, () => makeBadge('est'))
-  const repBadges = Array.from({ length: 2 }, () => makeBadge('repeat'))
+  // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD, players, and tags)
+  const estBadges = Array.from({ length: 2 }, () => makeBadge('est'))
+  const repBadges = [makeBadge('repeat')]
+  addEventListener('resize', () => { for (const b of [...estBadges, ...repBadges]) b._l1 = '' })
 
   // Resolve floor height for an X4 origin cell (supports elevated floors/multi-level maps, not just y=0).
   const floorRay = new THREE.Raycaster()
@@ -226,67 +233,80 @@ export function makeAbilities(scene, R, HEX) {
     return i < 0 ? out.copy(c.path[0]) : out.lerpVectors(c.path[i], c.path[i + 1], x - i)
   }
 
-  // Batch-read all HUD panels and live player/callout labels ONCE per draw() before writing any badge DOM.
-  let staticBoxes = [], staticTick = 0
-  function snapshotObstacles() {
-    if (staticTick++ % 15 === 0) {
-      staticBoxes = ['#top > *', '#foot > *', '#story', '#card', '#impact', '#about', '#intro']
-        .flatMap(s => [...document.querySelectorAll(s)])
-        .filter(e => e && !e.hidden && getComputedStyle(e).display !== 'none' && e.offsetWidth > 1 && e.offsetHeight > 1)
-        .map(e => e.getBoundingClientRect())
+  // Batch-read all visible HUD panels, player/callout labels, and projected living player bodies ONCE per draw() before writing any badge DOM.
+  function snapshotObstacles(camera) {
+    const out = []
+    for (const s of ['#top > *', '#foot > *', '#story', '#card', '#impact', '#about', '#intro', '#demo']) {
+      for (const e of document.querySelectorAll(s)) {
+        if (!e || e.hidden || getComputedStyle(e).display === 'none') continue
+        const r = e.getBoundingClientRect()
+        if (r.width > 1 && r.height > 1) out.push(r)
+      }
     }
-    const dynamic = []
     for (const e of document.querySelectorAll('.tag, .call, .pop')) {
       if (e.style.display === 'none') continue
       const r = e.getBoundingClientRect()
-      if (r.width > 1 && r.height > 1) dynamic.push(r)
+      if (r.width > 1 && r.height > 1) out.push(r)
     }
-    return [...staticBoxes, ...dynamic]
+    const actors = typeof window !== 'undefined' ? window.__replay?.actors : null
+    if (actors && camera) {
+      const vw = innerWidth, vh = innerHeight
+      for (const a of actors.values()) {
+        if (a.dead) continue
+        proj.set(a.pos.x, a.pos.y + 0.95, a.pos.z).project(camera)
+        if (proj.z > 1 || Math.abs(proj.x) > 1.05 || Math.abs(proj.y) > 1.05) continue
+        const px = (proj.x + 1) / 2 * vw, py = (1 - proj.y) / 2 * vh
+        out.push({ left: px - 26, right: px + 26, top: py - 34, bottom: py + 28 })
+      }
+    }
+    return out
   }
-  addEventListener('resize', () => { staticTick = 0 })
 
-  const hitsAny = (r, list, pad = 4) => list.some(o => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad)
+  const hitsAny = (r, list, pad = 6) => list.some(o => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad)
 
-  function placeBadge(el, worldPos, camera, colorHex, line1, line2, opacity, obstacles, placed) {
+  function placeBadge(el, worldPos, camera, colorHex, line1, line2, obstacles, placed) {
     if (document.body.classList.contains('intro')) { el.style.display = 'none'; return false }
     proj.copy(worldPos).project(camera)
-    if (proj.z > 1 || Math.abs(proj.x) > 0.88 || Math.abs(proj.y) > 0.74) { el.style.display = 'none'; return false }
+    if (proj.z > 1 || Math.abs(proj.x) > 0.9 || Math.abs(proj.y) > 0.8) { el.style.display = 'none'; return false }
     const vw = innerWidth, vh = innerHeight
     const ax = (proj.x + 1) / 2 * vw, ay = (1 - proj.y) / 2 * vh
     if (el._l1 !== line1 || el._l2 !== line2 || el._c !== colorHex) {
       el.children[0].textContent = line1
-      el.children[1].textContent = line2
+      el.children[1].textContent = line2 || ''
+      el.children[1].style.display = line2 ? 'block' : 'none'
       el.style.setProperty('--c', colorHex)
       el._l1 = line1; el._l2 = line2; el._c = colorHex
       el.style.display = ''
       el.style.visibility = 'hidden'
-      el._w = el.offsetWidth || 180
-      el._h = el.offsetHeight || 34
+      el._w = el.offsetWidth || 200
+      el._h = el.offsetHeight || 38
       el.style.visibility = ''
     }
     const hw = el._w / 2 + 4, hh = el._h + 4
-    const minX = hw + 10, maxX = vw - hw - 10, minY = hh + 88, maxY = vh - 82
+    const minX = hw + 10, maxX = vw - hw - 10, minY = hh + 36, maxY = vh - 36
     if (minX > maxX || minY > maxY) { el.style.display = 'none'; return false }
 
-    // Try clean candidate positions around the anchor: above, below, right, left, and diagonal nudges.
+    // Try clean candidate positions around the anchor without covering any HUD panel, tag, callout, or player body.
     const candidates = [
-      [ax, ay - 10],
-      [ax, ay + hh + 24],
-      [ax + hw + 28, ay - 4],
-      [ax - hw - 28, ay - 4],
-      [ax, ay - hh - 22],
-      [ax + hw + 28, ay + hh + 18],
-      [ax - hw - 28, ay + hh + 18],
-      [ax, ay - hh * 2 - 28],
+      [ax, ay - 14],
+      [ax, ay + hh + 30],
+      [ax + hw + 34, ay - 4],
+      [ax - hw - 34, ay - 4],
+      [ax, ay - hh - 26],
+      [ax + hw + 34, ay + hh + 22],
+      [ax - hw - 34, ay + hh + 22],
+      [ax + hw + 34, ay - hh - 22],
+      [ax - hw - 34, ay - hh - 22],
+      [ax, ay - hh * 2 - 32],
     ]
     for (const [cx0, by0] of candidates) {
       const cx = THREE.MathUtils.clamp(cx0, minX, maxX)
       const by = THREE.MathUtils.clamp(by0, minY, maxY)
       const r = { left: cx - hw, right: cx + hw, top: by - hh, bottom: by }
-      if (!hitsAny(r, obstacles, 5) && !hitsAny(r, placed, 6)) {
+      if (!hitsAny(r, obstacles, 6) && !hitsAny(r, placed, 6)) {
         placed.push(r)
         el.style.display = ''
-        el.style.opacity = String(opacity.toFixed(2))
+        el.style.opacity = '0.94'
         el.style.transform = `translate(${cx.toFixed(1)}px,${by.toFixed(1)}px) translate(-50%,-100%)`
         return true
       }
@@ -300,8 +320,10 @@ export function makeAbilities(scene, R, HEX) {
     repeats,
     draw(t, camera) {
       const calm = reducedMotion()
+      const isMapMode = (typeof window !== 'undefined' && window.__replay?.S?.mode === 'map') || Boolean(document.querySelector('#modes [data-m="map"].on'))
+      const maxEst = innerWidth <= 800 ? 1 : estBadges.length
       const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0, est: 0, rep: 0 }
-      const obstacles = snapshotObstacles()
+      const obstacles = snapshotObstacles(camera)
       const placed = []
       const take = (k, list) => n[k] < list.length ? (list[n[k]].visible = true, list[n[k]++]) : null
 
@@ -315,7 +337,7 @@ export function makeAbilities(scene, R, HEX) {
         if (c.repeat) activeCastCells.add(c.repeat.cellKey)
         const fam = c.e.family, b = a - c.fly, team = HEX[c.team] ?? '#2fd3e6', left = 1 - ease(t, c.end - .7, c.end)
         const isHit = c.e.how === 'hit'
-        const sideTag = c.side === 'att' ? 'ATK' : 'DEF'
+        const sideWord = c.side === 'att' ? 'attack' : 'defence'
 
         if (a < 1.3) {
           const m = take('sigils', sigils)
@@ -397,16 +419,14 @@ export function makeAbilities(scene, R, HEX) {
               const u = m.material.uniforms
               u.c.value.set(team); u.a.value = 1.05 * left; u.k.value = calm ? 0.2 : b; u.dash.value = 1
             }
-            if (n.est < estBadges.length && left > 0.2) {
-              const repTag = c.repeat ? ` · ×${c.repeat.rounds} rds` : ''
+            if (!isMapMode && n.est < maxEst && left > 0.2) {
               const ok = placeBadge(
                 estBadges[n.est],
                 w.copy(c.to).add(v.set(0, 0.5, 0)),
                 camera,
                 team,
-                `Est. landing · ${nice(c.e.ability)}`,
-                `${c.who || nice(c.agent)} (${sideTag}) · cast origin only${repTag}`,
-                left * 0.92,
+                `Estimated landing: ${nice(c.e.ability)}`,
+                `${c.who || nice(c.agent)}, ${sideWord}`,
                 obstacles,
                 placed
               )
@@ -426,16 +446,14 @@ export function makeAbilities(scene, R, HEX) {
             const u = m.material.uniforms
             u.c.value.set(team); u.a.value = 1.3 * left; u.k.value = calm ? 0.2 : b; u.dash.value = isHit ? 0 : 1
           }
-          if (n.est < estBadges.length && left > 0.2) {
-            const repTag = c.repeat ? ` · ×${c.repeat.rounds} rds` : ''
+          if (!isMapMode && n.est < maxEst && left > 0.2) {
             const ok = placeBadge(
               estBadges[n.est],
               w.copy(c.to).add(v.set(0, 0.55, 0)),
               camera,
               team,
-              `${isHit ? 'Hit' : 'Est. landing'} · ${nice(c.e.ability)}`,
-              `${c.who || nice(c.agent)} (${sideTag}) · ${c.f.label}${repTag}`,
-              left * 0.92,
+              `${isHit ? 'Hit' : 'Estimated landing'}: ${nice(c.e.ability)}`,
+              `${c.who || nice(c.agent)}, ${sideWord}`,
               obstacles,
               placed
             )
@@ -498,23 +516,19 @@ export function makeAbilities(scene, R, HEX) {
         z.userData.lines.material.opacity = 0.65 * cell.fade * pulse
         z.userData.fill.material.color.set(teamHex)
         z.userData.fill.material.opacity = 0.09 * cell.fade * pulse
-        if (n.rep < repBadges.length && cell.fade > 0.25) {
+        if (!isMapMode && innerWidth > 520 && n.rep < repBadges.length && cell.fade > 0.35) {
           cell.groups.sort((a, b) => b.rounds - a.rounds)
           const top = cell.groups[0]
-          const extraAbilities = cell.abilities.size - 1
-          const gainTxt = top.gain ? `, ${signedPct(top.gain.value)} vs odds` : ''
-          const sideTag = cell.side === 'att' ? 'ATK' : 'DEF'
-          const title = extraAbilities > 0
-            ? `${nice(top.ability)} +${extraAbilities} · cast origin (${top.rounds} rds)`
-            : `${nice(top.ability)} · cast origin (${top.rounds} rds)`
+          const matchedCast = casts.find(c => c.e.ability === top.ability)
+          const fam = matchedCast?.e?.family ?? (/smoke|cover|cloud|orb|screen/i.test(top.ability) && !/slow/i.test(top.ability) ? 'smoke' : '')
+          const title = `${castPhrase(top.agent, top.ability, fam)}, ${top.rounds} rounds`
           const ok = placeBadge(
             repBadges[n.rep],
             w.copy(cell.pos).add(v.set(0, 0.35, 0)),
             camera,
             teamHex,
             title,
-            `${nice(top.agent)} (${sideTag}) · ${top.matches}m${gainTxt}`,
-            cell.fade * 0.92,
+            '',
             obstacles,
             placed
           )

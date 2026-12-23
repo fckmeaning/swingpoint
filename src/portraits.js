@@ -10,7 +10,7 @@ export function portraits(renderer, env, actors) {
   const shadows = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false
   for (const [id, a] of actors) {
     const home = a.root.parent; scene.add(a.root); a.ghost.visible = false
-    a.update(a.track[0]?.[0] ?? 0, 9, true); a.ghost.visible = false; a.rifle.visible = false
+    a.update(a.track[0]?.[0] ?? 0, 9, true); a.ghost.visible = false; a.rifle.visible = false; if (a.contact) a.contact.visible = false
     const p = a.pos, s = Math.sin(a.yaw + .55), c = Math.cos(a.yaw + .55)
     cam.position.set(p.x + s * 2.5, p.y + 1.85, p.z + c * 2.5); cam.lookAt(p.x, p.y + 1.55, p.z)
     key.position.set(p.x + s * 3 - c, p.y + 4, p.z + c * 3 + s); key.target.position.copy(p); rim.position.set(p.x - s * 3, p.y + 3, p.z - c * 3); rim.target.position.copy(p)

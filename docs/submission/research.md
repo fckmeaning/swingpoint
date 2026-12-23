@@ -49,9 +49,9 @@ For **Sky's The Limit 2026** ([cloud9.devpost.com](https://cloud9.devpost.com/))
 
 Compared with both public stat platforms and typical hackathon scouting dashboards, SwingPoint makes four distinct engineering and product choices:
 
-1. **Statistical honesty before storytelling (out-of-fold odds + match-clustered CIs + FDR control):**
+1. **Statistical honesty before storytelling (out-of-fold monotone odds + match-clustered CIs + FDR control):**
    - Most scouting dashboards surface raw percentages ("Team X wins 70% of retakes") without adjusting for economy, man advantage, or sample size.
-   - SwingPoint evaluates every situation and habit relative to an **out-of-fold win-probability baseline** (so rounds are scored by a model that never saw their match), computes **95% confidence intervals clustered by match** (not treating rounds within one map as independent), and applies **Benjamini-Hochberg false discovery rate control** across all tested checks so coaches know what is *Solid* versus *Lead, needs more rounds*.
+   - On real season data, SwingPoint evaluates every situation and habit against **5-fold match-held-out fixed monotone trees** (players alive, HP, loadouts, clock, spike state, and leak-free prior Elo, with automatic state-table fallback under 10 matches or 400 states), computes **95% confidence intervals clustered by match** (with a Laplace binomial floor + peer uncertainty for habits and Wilson bounds for Operator rates), and applies **Benjamini-Hochberg false discovery rate control** across all tested checks so coaches know what is *Solid* versus *Lead, needs more rounds*. (Public Demo mode uses scripted loadout-aware odds, clearly labeled **Demo**.)
 2. **Honest utility analysis with cast-origin transparency:**
    - GRID telemetry records where a player stood and aimed when casting an ability, not where every projectile landed (unless it dealt damage).
    - Instead of fabricating landing coordinates, SwingPoint aggregates **cast origins** in season utility profiles, measures utility impact against a **movement-ability placebo control** (dashes/jumps aimed toward enemies that reveal/block nothing), and visually distinguishes confirmed hits from estimated trajectories (dashed rings labeled as estimates) in the 3D replay.
@@ -59,8 +59,8 @@ Compared with both public stat platforms and typical hackathon scouting dashboar
    - Every finding, map cluster, utility tendency, Operator fight, and match turning point links directly to the exact second in a lightweight 3D tabletop round viewer (6.53 MB total assets) showing player win-chance credit, kill links, and utility arcs.
    - Coaches can also attach their own local MP4 recording and mark one barrier drop to jump straight to the matching video frame — the video never leaves the coach's computer.
 4. **Licence-safe architecture with zero-setup demo mode:**
-   - Licensed GRID match files and derived maps/models stay strictly local and are actively blocked from production builds by an automated leak guard (`npm run check:leak`).
-   - A deterministic synthetic dataset (three invented arenas — `Relay`, `Quarry`, `Spire` — six fictional teams, 48 matches, 1,074 rounds) lets judges evaluate every page and 3D replay immediately from a link with zero setup and zero licence risk.
+   - Licensed GRID match files and derived maps/models stay strictly local, are blocked from OneDrive-synced upload paths by `GET /api/ready` and `POST /api/file`, and are actively excluded from production builds by an automated leak guard (`npm run check:leak`).
+   - A deterministic synthetic dataset (three invented arenas — `Relay`, `Quarry`, `Spire` — six fictional teams, 54 matches, 1,179 rounds, 265 playable 3D replays, 7.66 MB) lets judges evaluate every page and 3D replay immediately from a link with zero setup and zero licence risk.
 
 ---
 

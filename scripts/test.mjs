@@ -1,7 +1,7 @@
 // Pass/fail browser test suite for SwingPoint (A1 baseline).
 // Runs in Chromium, Chrome or Edge on demo data AND tests empty/error states.
 // Usage: node scripts/test.mjs [--url=http://127.0.0.1:5190] [--demo-dir=../repo-codex/demo] [--browser=chromium|chrome|msedge] [--headed]
-import { arg, detectDemoDir, ensureServer, launchBrowser, routeDemoData, routeEmptyData } from './browser.mjs'
+import { arg, detectDemoDir, ensureServer, flag, launchBrowser, routeDemoData, routeEmptyData } from './browser.mjs'
 
 const VIEWPORTS = [
   [1440, 900],
@@ -85,10 +85,14 @@ const layoutAudit = () => {
     .filter(e => e.style.display !== 'none')
     .map(e => e.getBoundingClientRect())
     .filter(r => r.width > 1 && r.height > 1)
+  const demo = [...document.querySelectorAll('#demo')]
+    .filter(e => !e.hidden && getComputedStyle(e).display !== 'none')
+    .map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 1 && r.height > 1)
   let badgeOverlaps = 0
   badges.forEach((q, i) => {
     if (q.left < -2 || q.top < -2 || q.right > innerWidth + 2 || q.bottom > innerHeight + 2) badgeOverlaps++
-    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...boxes.map(([, r]) => r)]) {
+    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...demo, ...boxes.map(([, r]) => r)]) {
       const [x, y] = cross(q, w)
       if (x > 2 && y > 2) badgeOverlaps++
     }
@@ -180,6 +184,9 @@ let hasDemo = false
 
 if (!hasDemo) {
   console.log('SKIP  Demo-data tests (no demo/ data served or found). Pass --demo-dir=<path> or run npm run demo.')
+  if (!flag('allow-empty')) {
+    results.push({ name: 'demo data availability', ok: false, ms: 0, error: 'Demo data missing; pass --allow-empty to allow empty-only runs' })
+  }
 } else {
   let firstMatchId = null
   let firstRoundHref = null
@@ -380,9 +387,14 @@ if (!hasDemo) {
         await page.evaluate(t => { window.__replay.S.play = false; window.__replay.seek(t) }, probe.t)
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))))
         const est = await page.evaluate(() => [...document.querySelectorAll('[data-util-badge="est"]')].filter(e => e.style.display !== 'none').map(e => e.textContent))
-        if (est.some(t => /Est\. landing/i.test(t))) sawEst = true
+        if (est.some(t => /Est(imated|\.) landing/i.test(t))) sawEst = true
         const hudIssues = await page.evaluate(layoutAudit)
         assert(hudIssues.length === 0, `reduced-motion layout issues on ${probe.map}: ${hudIssues.join('; ')}`)
+        // Also verify Whole map mode (leader-line .tag columns vs utility badges)
+        await page.click('#modes [data-m="map"]')
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))))
+        const mapIssues = await page.evaluate(layoutAudit)
+        assert(mapIssues.length === 0, `Whole map layout issues on ${probe.map}: ${mapIssues.join('; ')}`)
       }
       if (probes.maps.length) assert(sawEst, 'expected visible "Est. landing" badge on at least one ability round')
       if (probes.opRound) {

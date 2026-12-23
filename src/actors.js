@@ -9,6 +9,24 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m1 = new THREE.Matrix4()
 
 const LONG = /vandal|phantom|spectre|stinger|bulldog|guardian|operator|marshal|outlaw|judge|bucky|ares|odin/i
+
+let contactGeo, contactMat
+function getContactShadow() {
+  if (!contactGeo) {
+    contactGeo = new THREE.CircleGeometry(.48, 20).rotateX(-Math.PI / 2)
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 31)
+    r.addColorStop(0, 'rgba(8,12,14,0.48)')
+    r.addColorStop(.52, 'rgba(8,12,14,0.22)')
+    r.addColorStop(1, 'rgba(8,12,14,0)')
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64)
+    const tex = new THREE.CanvasTexture(c)
+    contactMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 })
+  }
+  const m = new THREE.Mesh(contactGeo, contactMat)
+  m.position.y = .025; m.renderOrder = 0
+  return m
+}
 const part = (clip, name, test) => new THREE.AnimationClip(name, clip.duration, clip.tracks.filter(t => test(t.name)))
 export const at = (track, t) => { // last index with track[i][0] <= t
   let lo = 0, hi = track.length - 1
@@ -93,7 +111,8 @@ export class Actor {
     Object.assign(this, { id, info, color, track })
     this.root = new THREE.Group()
     this.model = clone(body.scene)
-    this.root.add(this.model)
+    this.contact = getContactShadow()
+    this.root.add(this.contact, this.model)
     const team = new THREE.MeshStandardMaterial({ color, roughness: .48, metalness: .1, vertexColors: true }), shiny = new THREE.MeshStandardMaterial({ color, roughness: .42, metalness: .1 })
     this.glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: 5 })
     const paint = new THREE.MeshStandardMaterial({ roughness: .8, vertexColors: true }), metal = new THREE.MeshStandardMaterial({ roughness: .4, metalness: .55, vertexColors: true }), gear = new THREE.MeshStandardMaterial({ color: 0x1d2126, roughness: .5, metalness: .3 })
@@ -120,14 +139,22 @@ export class Actor {
       this.rifle.clear(); this.rifle.geometry &&= new THREE.BufferGeometry()
       const add = (w, h, d, y, z, m, tilt = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(0, y, z); b.rotation.x = tilt; b.castShadow = true; this.rifle.add(b) }
       add(.034, .12, .052, -.02, -.01, gear, .2); add(.036, .046, .21, .062, .07, gear); add(.038, .016, .12, .09, .06, shiny); add(.018, .018, .05, .064, .195, gear)
-    } else if (this.operator) { // sniper silhouette: extended barrel and scope so Operator holders read at a glance
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.014, .018, .44, 8).rotateX(Math.PI / 2), gear)
-      barrel.position.set(0, .078, .92); barrel.castShadow = true
-      const scope = new THREE.Mesh(new THREE.CylinderGeometry(.024, .022, .26, 8).rotateX(Math.PI / 2), shiny)
-      scope.position.set(0, .145, .14); scope.castShadow = true
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(.020, .020, .02, 8).rotateX(Math.PI / 2), this.glow)
-      lens.position.set(0, .145, .28)
-      this.rifle.add(barrel, scope, lens)
+    } else if (this.operator) { // sniper silhouette: extended heavy barrel, muzzle brake and scope so Operator holders read at action-camera distance
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.016, .021, .48, 8).rotateX(Math.PI / 2), gear)
+      barrel.position.set(0, .078, .94); barrel.castShadow = true
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .04, 8).rotateX(Math.PI / 2), shiny)
+      collar.position.set(0, .078, 1.13); collar.castShadow = true
+      const brake = new THREE.Mesh(new THREE.BoxGeometry(.038, .034, .09), gear)
+      brake.position.set(0, .078, 1.195); brake.castShadow = true
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(.024, .034, .18), gear)
+      mount.position.set(0, .118, .15); mount.castShadow = true
+      const scope = new THREE.Mesh(new THREE.CylinderGeometry(.022, .020, .28, 8).rotateX(Math.PI / 2), gear)
+      scope.position.set(0, .152, .15); scope.castShadow = true
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(.032, .023, .10, 8).rotateX(Math.PI / 2), shiny)
+      bell.position.set(0, .152, .31); bell.castShadow = true
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(.024, .024, .018, 8).rotateX(Math.PI / 2), this.glow)
+      lens.position.set(0, .152, .365)
+      this.rifle.add(barrel, collar, brake, mount, scope, bell, lens)
     }
     this.bone = n => this.model.getObjectByName(n)
     this.mixer = new THREE.AnimationMixer(this.model)
@@ -205,6 +232,7 @@ export class Actor {
     const A = this.act, jumped = dt > .5 || dt < 0
     for (const k in A) A[k].weight = 0
     this.ghost.visible = !this.dead
+    if (this.contact) this.contact.visible = !this.dead
     const job = !this.dead && this.busy.find(([a, b]) => t > a && t < b + .3)
     this.kneel = job ? THREE.MathUtils.smoothstep(t, job[0], job[0] + .35) * (1 - THREE.MathUtils.smoothstep(t, job[1], job[1] + .3)) * (1 - THREE.MathUtils.smoothstep(this.speed, .4, 1.2)) : 0
     if (this.dead) {
@@ -260,7 +288,7 @@ export class Actor {
     aim(low, hand.getWorldPosition(new THREE.Vector3()).sub(b2), end.sub(b2), w)
   }
 
-  muzzle(out) { return this.rifle.localToWorld(out.set(0, .07, this.side ? .23 : this.operator ? 1.14 : .78)) }
+  muzzle(out) { return this.rifle.localToWorld(out.set(0, .078, this.side ? .23 : this.operator ? 1.24 : .78)) }
 }
 
 export const turn = d => Math.atan2(Math.sin(d), Math.cos(d))
