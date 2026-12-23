@@ -408,15 +408,17 @@ def write_opening(data, tid, keys):
     if not available:
         raise ValueError(f"No replay rounds for team {tid}. Check --team against the season.")
     season = data / "coach.json"
-    summary = json.loads(season.read_bytes()) if season.is_file() else {"rounds":[]}
+    summary = json.loads(season.read_bytes()) if season.is_file() else {"rounds":[],"teams":{}}
     headline = data / "headline.json"
-    finding = coach.headline(summary, headline, home=tid)
+    # Something proven about this team first. Otherwise about an opponent, which only counts with a round against them to show.
+    finding = coach.headline(summary, headline, home=tid) or coach.headline({**summary, "home": tid}, headline)
+    about = next((t for t, name in summary["teams"].items() if finding and name == finding["team"]), tid)
     candidates = []
     if finding:
         side, what = finding["side"], finding["what"]
         for row in summary["rounds"]:
             key = f'{row["game"][:8]}_{row["n"]}'
-            if key not in available or row[side]!=tid:
+            if key not in available or row[side]!=about:
                 continue
             if what != "map:"+row["map"] and not any(x[:2]==[side,what] for x in row["rows"]):
                 continue

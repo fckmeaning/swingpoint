@@ -93,7 +93,7 @@ function opening() {
     const p = plan('Where five attackers stand at 20 seconds'), went = M().sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), most = went.indexOf(Math.max(...went)), show = o.v.find(x => have.has(x.r.id))
     for (const [x, y] of o.shape) p.append(put(el('i'), x, y))
     const t = el('p'); t.append(el('b', '', pct(o.v.length / v.length)), ` of ${v.length} attack rounds, other teams ${pct(peers.filter(r => r.seen.open === o.i).length / (peers.length || 1))}. `, went[most] ? `Planted area ${most + 1} in ${went[most]} of ${o.v.length}. ` : 'No plants from it. ')
-    if (show) t.append(link('Watch it repeat in 3D', `/?round=${show.r.id}&t=0&mode=map&scout=open&brief=${encodeURIComponent(back())}`))
+    if (show) { const a = link('Watch it repeat in 3D', `/?round=${show.r.id}&t=0&mode=map&scout=open&brief=${encodeURIComponent(back())}`); a.className = 'more'; t.append(a) }
     box.append(add(el('figure'), p, add(el('figcaption'), t)))
   }
   return box

@@ -1,8 +1,8 @@
 // Plays the busiest part of a round at the display's refresh rate and reports frame times.
-// Usage: node scripts/perf.mjs [--igpu] [--round=<id>] [--url=...] [--demo-dir=...] [--seconds=15]
+// Usage: node scripts/perf.mjs [--igpu] [--scout] [--round=<id>] [--url=...] [--demo-dir=...] [--seconds=15]
 import { arg, detectDemoDir, ensureServer, flag, launchBrowser, routeDemoData } from './browser.mjs'
 
-const igpu = flag('igpu')
+const igpu = flag('igpu'), scout = flag('scout') // --scout: the first 25 s with season habits drawn on the map
 const seconds = Number(arg('seconds', '18'))
 const roundId = arg('round')
 const server = await ensureServer()
@@ -16,25 +16,26 @@ p.on('console', m => { if (m.type() === 'error') { failed++; console.error('cons
 
 const target = roundId ? `${server.url}/?round=${roundId}&t=2` : `${server.url}/?t=2`
 const t0 = Date.now()
-await p.goto(target)
+await p.goto(target + (scout ? '&mode=map&scout=open' : ''))
 await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
 const load = Date.now() - t0
+if (scout) { await p.waitForFunction(() => window.__replay.scout.state.count, null, { timeout: 30000 }); await p.evaluate(() => window.__replay.scout.set(true)) }
 await p.bringToFront()
 
-await p.evaluate(sec => {
+await p.evaluate(([sec, scout]) => {
   const { S, R, seek, stats } = window.__replay
-  seek(Math.max(0, R.end - sec))
+  seek(scout ? 2 : Math.max(0, R.end - sec))
   S.play = true
   stats.frames.length = 0
-}, seconds)
+}, [seconds, scout])
 
-await p.waitForFunction(() => {
+await p.waitForFunction(to => {
   const { S, R } = window.__replay
-  return S.t >= R.end + 1.5
-}, null, { timeout: 90000, polling: 500 })
+  return S.t >= (to ?? R.end + 1.5)
+}, scout ? 2 + seconds : null, { timeout: 90000, polling: 500 })
 
 const report = await p.evaluate(load => {
-  const { stats, renderer, scale, beats } = window.__replay
+  const { stats, renderer, scale, beats, scout } = window.__replay
   const raw = [...stats.frames].slice(5)
   const throttled = raw.filter(x => x > 250).length
   const active = raw.filter(x => x <= 250)
@@ -56,6 +57,7 @@ const report = await p.evaluate(load => {
     over16_7: (f.filter(x => x > 17.5).length / f.length * 100).toFixed(2) + '%',
     scale,
     beats: beats.length,
+    scout: scout.state.on ? scout.state.count : 'off',
   }
 }, load)
 

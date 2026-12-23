@@ -77,3 +77,25 @@ def test_unranked_team_and_missing_team(tmp_path):
     assert json.loads((tmp_path/'round.json').read_bytes())['home']==tid
     with pytest.raises(ValueError,match='--team'):
         export_round.write_opening(tmp_path,'missing',[])
+
+
+def test_opening_about_an_opponent_needs_a_round_against_them(tmp_path,monkeypatch):
+    """Nothing proven about us: the opening may name an opponent, with a replay in which they do it."""
+    import coach
+    season = json.loads((demo.ROOT/'coach.json').read_bytes())
+    (tmp_path/'coach.json').write_text(json.dumps(season))
+    (tmp_path/'rounds').mkdir()
+    finding = json.loads((demo.ROOT/'headline.json').read_bytes())
+    them = next(t for t,n in season['teams'].items() if n==finding['team'])
+    met = [f"{r['game']}_{r['n']}" for r in season['rounds'] if {r['att'],r['def']}=={'79',them}]
+    for k in met:
+        (tmp_path/'rounds'/f'{k}.json').write_bytes((demo.ROOT/'rounds'/f'{k}.json').read_bytes())
+    def headline(D,dest,home=None):
+        if home is None:
+            dest.write_text(json.dumps(finding))
+            return finding
+    monkeypatch.setattr(coach,'headline',headline)
+    export_round.write_opening(tmp_path,'79',met)
+    replay = json.loads((tmp_path/'round.json').read_bytes())
+    assert (tmp_path/'headline.json').exists() and replay['home']=='79' and replay['id'] in met
+    assert replay[finding['side']]==them and (replay['winner']==them)==(finding['gain']>0)

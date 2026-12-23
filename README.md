@@ -21,9 +21,9 @@ Open http://localhost:5190/. `npm run build:demo` makes a copy in `dist/` that a
 
 ## What it does
 
-- **Scouting brief** (`/brief.html`): pick an opponent and a map. You get up to three things to plan for, each with what to practise, its sample size, its range and rounds to watch. Below are usual openings, where abilities are used from, who starts with the Operator, and space for your own plan. It prints on one A4 page. If nothing stands out from chance, it says so.
-- **Season review** (`/coach.html`): everything behind the brief, for your own team or any other. Heatmaps, openings, situations, habits, abilities, Operator and players, with filters.
-- **3D round** (`/`): a real round on a tabletop model of the map. Step from moment to moment and see how much each play moved the chance to win.
+- **Scouting brief** (`/brief.html`): pick an opponent and a map. You get up to three things to plan for, each with what to practise, its sample size, its range and rounds to watch. Below are usual openings, where abilities are used from, who starts with the Operator, and space for your own plan. It prints on one A4 page. Two sections stay on screen: **matchup and veto**, which sets our rounds on each map against theirs and says pick, ban or too close to call, and a **practice packet**, one file with your plan, the rounds you kept and what you drew on them. If nothing stands out from chance, it says so.
+- **Season review** (`/coach.html`): everything behind the brief, for your own team or any other. Heatmaps, openings, situations, habits, abilities, Operator and players, with filters. The ability page shows when casts come in the first 40 seconds and which two go together. The Operator page says when a team starts with one, how it does after losing its holder, and whether the holder moves.
+- **3D round** (`/`): a real round on a tabletop model of the map. Step from moment to moment and see how much each play moved the chance to win. Press S to lay season habits over it: where the Operator is held and what can be seen from there, and other rounds with the same opening, in step. Press D to draw arrows, areas and notes on the floor, and save a picture.
 - **Match review** (`/match.html`): drop in a GRID match file and get every round, the turning points and player values. Attach your own recording to open each moment in the video. It is played locally and not analysed.
 
 ## Match data is not included
@@ -69,9 +69,12 @@ Tactics were learned on the earlier 70% of matches and tested on the rest.
 | In rounds that end in a plant, can the area be read at 20 s? | Right in 67% of 7,520 rounds; always naming the usual area gets 49% |
 | And when the model is at least 70% sure? | Right in 83%, about 46% of rounds |
 | Do a team's favourite openings predict its next matches? | No measurable gain over the league average |
-| Does it cost the defence when its first loss is a player with no teammate within 15 m? | About 2 rounds per 100 over 38,298 rounds; found on earlier matches, confirmed on later ones |
+| Does it cost the defence when its first loss is a player with no teammate within 15 m? | Perhaps: 1.7 rounds per 100 over 38,298 rounds (0.9 to 2.6), but it did not pass the test on earlier matches, so the app does not call it confirmed |
+| Do any of the 20 decisions we price pass on earlier matches and again on later ones? | No. Three passed the first test and none the second |
+| Does any kind of ability get players killed more often than a plain dash does? | None of 35 did on its own over 201,245 kills. Together they tell a little better who dies in later matches |
+| Does the win chance hold up on matches it never saw? | Right in 80.3% of moments over 817 matches and 40,592 rounds; Brier score 0.131 |
 
-These numbers were measured on the real data before the latest changes to the odds and have not been run again since. They are associations, not proof of cause. Rating weights are a stated choice, not a proven optimum.
+All rows but the one on favourite openings were measured again on 24 December 2026 with the current odds. They are associations, not proof of cause. Rating weights are a stated choice, not a proven optimum.
 
 ## Limits
 

@@ -17,6 +17,6 @@ let ok = false, server
 try {
   await build({ root, mode: 'demo', logLevel: 'error', build: { outDir: out, emptyOutDir: true } })
   server = await preview({ root, mode: 'demo', logLevel: 'error', build: { outDir: out }, preview: { port, host: '127.0.0.1', strictPort: true } })
-  ok = await run('scripts/test.mjs') & (await Promise.all([run('tools/brief.mjs'), run('tools/pages.mjs'), run('tools/features.mjs'), run('tools/matchup.test.mjs'), run('tools/packet.test.mjs')])).every(Boolean) // the 3D tests need the graphics card to themselves
+  ok = await run('scripts/test.mjs') & (await Promise.all([run('tools/brief.mjs'), run('tools/pages.mjs'), run('tools/matchup.test.mjs'), run('tools/packet.test.mjs')])).every(Boolean) & await run('tools/features.mjs') // the 3D tests need the graphics card to themselves
 } finally { server?.httpServer.close(); rmSync(out, { recursive: true, force: true }) }
 process.exit(ok ? 0 : 1)
