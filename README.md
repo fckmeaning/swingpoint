@@ -40,16 +40,17 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Clone the official data repository outside this one, then name two folders: where that data is, and where the results go. Keep both out of cloud-synced folders such as OneDrive, because the licence does not allow the data to be shared.
+The data comes from the [official starter repository](https://github.com/cloud9esports/stl-hackathon-2026-grid-starter). Its licence covers only eligible, registered participants, only during the hackathon, and downloading it means accepting that licence. Name two folders outside this repository: where the data goes, and where the results go. Keep both out of cloud-synced folders such as OneDrive, because the licence does not allow the data to be shared.
 
 ```
 $env:PYTHONUTF8 = 1
 $env:STL_DATA_DIR = "C:\swingpoint\grid-data"
 $env:SWING_OUTPUT_DIR = "C:\swingpoint\output"
+.venv\Scripts\python pipeline\fetch_data.py
 .venv\Scripts\python pipeline\build.py --real --team 79
 ```
 
-The build runs every stage in order and continues where it stopped if you run it again. Team 79 is Cloud9. Start the app with `npm run dev` in the same terminal and open http://localhost:5190/coach.html. This also starts the match intake service, which listens on this computer only.
+The first script downloads the VALORANT part, about 1 GB, checks every file, and can be run again if it stops. The build runs every stage in order and continues where it stopped if you run it again. Team 79 is Cloud9. Start the app with `npm run dev` in the same terminal and open http://localhost:5190/coach.html. This also starts the match intake service, which listens on this computer only.
 
 ## How it works
 
@@ -87,6 +88,11 @@ These numbers were measured on the real data before the latest changes to the od
 ## Art and licences
 
 Code is under the [MIT licence](LICENSE). The base bodies and animations are by [Quaternius](https://quaternius.com), and the textures and sky are from [Poly Haven](https://polyhaven.com); both are CC0. Outfits, weapons and effects are original, made in Blender with `art/`. To rebuild the models, put the Quaternius packs in `assets-src/q`, set `BLENDER` to the Blender program and run `scripts/heroes.py`. The font is Overpass, under the [SIL Open Font License](public/licences/overpass.txt).
+
+## Contributors
+
+- [@fckmeaning](https://github.com/fckmeaning)
+- [@yandioamnde](https://github.com/yandioamnde)
 
 Built with AI assistance from Claude Code, Codex and Antigravity.
 

@@ -1,10 +1,10 @@
 """Resumable download of the hackathon's VALORANT data: one file at a time, each checked against its git hash."""
-import hashlib, http.client, json, subprocess, sys, time, urllib.request
+import hashlib, http.client, json, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from ingest import DATA
 REPO = "cloud9esports/stl-hackathon-2026-grid-starter"
-tree = json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/git/trees/HEAD?recursive=1"]))
+with urllib.request.urlopen(f"https://api.github.com/repos/{REPO}/git/trees/HEAD?recursive=1", timeout=40) as r: tree = json.load(r)
 assert not tree["truncated"]
 want = [(f["path"], f["sha"], f["size"]) for f in tree["tree"] if f["type"] == "blob" and f["path"].split("/")[0] in ("val", "val-ability-supplements", "meta")]
 def ok(p, sha, size):
