@@ -19,7 +19,7 @@ function fail(title, text, again) {
   box.replaceChildren(make('b', title), make('p', text), make('a', 'Open the season review', '/coach.html'))
   if (again) { const b = make('button', 'Try again'); b.onclick = () => location.reload(); box.append(b) }
   box.hidden = false; box.classList.remove('off')
-  if (box.id === 'state') $('#watch').hidden = true
+  if (box.id === 'state') $('#watch').hidden = $('#now').hidden = true
 }
 
 if (R) open(); else fail('This round is not available in 3D', 'Its replay file could not be loaded. Every other round is in the season review.')
