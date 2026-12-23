@@ -1,0 +1,34 @@
+// What to do about a finding when it is the opponent's. Suggestions for practice, never a promise of rounds.
+// Each: how to say it (after the team's name), [what to practise if they are strong here, if they are weak here].
+export const RESULT = {
+  pistol: ['pistol rounds', 'Rehearse one safe pistol plan per side and save risky buys for later.', 'Bring your boldest pistol plan: this is where they give rounds away.'],
+  eco: ['rounds where they save', 'Respect their saves: keep distance and clear close corners in pairs.', 'Take space early when they save, and keep your rifles alive.'],
+  versus_eco: ['rounds against a save', 'Do not count on a cheap round. Save fully or force together.', 'Prepare one stacked save round: they let these slip.'],
+  full_buy: ['rounds where both teams buy in full', 'Bring a planned opening for full buys instead of a slow default.', 'Slow full buys down and let your default work.'],
+  up_first: ['rounds after they get the first kill', 'Drill playing four against five: regroup first, then trade.', 'Losing the first player is not the end: practise the calm regroup.'],
+  down_first: ['rounds after they lose their first player', 'After your first kill, close in pairs. Do not hunt alone.', 'After your first kill, take map control at once: they rarely recover.'],
+  after_plant: ['rounds after they plant', 'Practise retakes with utility saved for the spike, or stop the plant.', 'Give ground and play the retake: they often lose it after the plant.'],
+  retake: ['rounds after you plant', 'Practise positions after the plant that cover each other and the defuse.', 'Get the spike down early: they struggle to take the area back.'],
+  clutch: ['rounds with their last player alive', 'Trade the last player in pairs and play the clock.', 'Hold the numbers and make the last player come to you.'],
+  map: ['whole rounds here', 'Weigh this side in the veto and prepare your best plan for it.', 'Weigh this side in the veto: it is one to look for.']
+}
+// Habits they show more often than other teams: [how to say it, what to practise].
+export const HABIT = {
+  first_death_alone: ['lose their first player far from everyone', 'Look for the lone player early and leave after the kill.'],
+  dry_contact: ['take the first fight without using an ability', 'Hold the first angle with a crossfire: they arrive without cover.'],
+  dry_defence: ['take the first fight without using an ability', 'Use a flash or drone on first contact: they answer with aim only.'],
+  grouped_25: ['have four or more together at 25 s', 'Drill the fast rotation, and keep one player to catch the group from behind.'],
+  spread_25: ['have nobody grouped at 25 s', 'Pick one lane and fight it two against one.'],
+  stack_25: ['stack three or more defenders at 25 s', 'Show presence in one area, then finish in the other.'],
+  late_start: ['wait past 45 s for the first fight', 'Take space early and keep utility for the last 40 seconds.'],
+  spread_when_up: ['spread out after going a player ahead', 'After losing one, regroup and trade the nearest lone player.'],
+  grouped_when_down: ['stay tight together after losing a player', 'Keep area damage and stuns for the group after your first kill.'],
+  rush: ['are on a plant area within 20 s', 'Drill the first 20 seconds: early delay utility and a fixed fallback spot.'],
+  split_hit: ['hit an area from two sides', 'Assign one player to each entrance and practise falling back together.'],
+  readable_20: ['show their target by 20 s', 'Call the rotation at 20 s and check it against the rounds below.'],
+  empty_site_15: ['leave a plant area empty at 15 s', 'Prepare one fast plan with a scout on each area at 15 s.'],
+  few_at_plant: ['plant with two or fewer players near', 'Contest the plant: practise the quick push onto the planter.'],
+  leave_site: ['are off the area 8 s after the plant', 'On the retake, clear the outside positions before the spike.'],
+  retake_alone: ['take the first retake fight alone', 'After the plant, hold the entrance in pairs and take the first one.'],
+  dry_retake: ['start the retake without an ability', 'After the plant, hold close angles: they come in without cover.']
+}

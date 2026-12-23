@@ -44,5 +44,5 @@ const words = demo => ({ name: 'words', transformIndexHtml: html => {
 export default ({ mode }) => { const demo = mode === 'demo'; return {
   plugins: [local(demo), publish(demo), words(demo)],
   server: { proxy: demo ? {} : { '/api': 'http://127.0.0.1:5191' }, watch: { ignored: ['**/.derived/**', '**/.venv/**', '**/public/data/**', '**/pipeline/**'] } },
-  build: { target: 'esnext', copyPublicDir: false, rolldownOptions: { input: ['index.html', 'coach.html', 'match.html'] } }
+  build: { target: 'esnext', copyPublicDir: false, rolldownOptions: { input: ['index.html', 'coach.html', 'brief.html', 'match.html'] } }
 } }

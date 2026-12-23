@@ -1,20 +1,14 @@
 # Swingpoint
 
-A VALORANT round review tool for coaches. It rebuilds real pro rounds in 3D at true scale, shows which plays moved the chance to win, and checks a team's habits against the rest of the league.
+**A one-page scouting brief for VALORANT coaches, where every line opens the round that proves it.**
+
+Coaches prepare for an opponent by jumping between stat sites, hours of recordings and a drawing board. The stats rarely say how many rounds they rest on, so luck looks like a habit. Swingpoint reads a season of match data, keeps only what stands out from chance, and says what to practise. One click shows the round in 3D.
 
 Work in progress for Sky's The Limit 2026, the Cloud9 x JetBrains hackathon, Category 1 (VALORANT).
 
-## What it does
+![A scouting brief from the demo. Teams and numbers are invented.](docs/brief.png)
 
-- **Season review** (`/coach.html`): findings with sample size and range, heatmaps, attack openings, habits and players. Filter by team, map, side, opponent, player, agent, weapon and patch. Any team can be scouted.
-- **Match review** (`/match.html`): drop in a GRID match file and get every round, the lost rounds that were nearly won, turning points, player values and habits. You can attach your own recording, mark the start of one round, and open every moment in the video. The video is played locally; it is not analysed.
-- **3D round** (`/`): opens on one finding about Cloud9 with a real round behind it. The map is drawn as a model on a table with walls cut low, so every fight stays in view. Step from moment to moment, follow a player, or look at the whole map. The win chance and who earned each change are one click away.
-
-## Match data is not included
-
-The data belongs to GRID, Riot Games and Cloud9, and its licence does not allow it to be published. This repository has no match files, no maps or tables built from them, and no trained models. Registered participants build all of that locally from the official starter repository.
-
-## Try the demo
+## Try it in a minute
 
 The demo runs on invented teams, players and matches, so it needs only Node.js 22 or newer: no Python and no match data.
 
@@ -24,6 +18,17 @@ npm run demo
 ```
 
 Open http://localhost:5190/. `npm run build:demo` makes a copy in `dist/` that any static host can serve from the root of a domain.
+
+## What it does
+
+- **Scouting brief** (`/brief.html`): pick an opponent and a map. You get up to three things to plan for, each with what to practise, its sample size, its range and rounds to watch. Below are usual openings, where abilities are used from, who starts with the Operator, and space for your own plan. It prints on one A4 page. If nothing stands out from chance, it says so.
+- **Season review** (`/coach.html`): everything behind the brief, for your own team or any other. Heatmaps, openings, situations, habits, abilities, Operator and players, with filters.
+- **3D round** (`/`): a real round on a tabletop model of the map. Step from moment to moment and see how much each play moved the chance to win.
+- **Match review** (`/match.html`): drop in a GRID match file and get every round, the turning points and player values. Attach your own recording to open each moment in the video. It is played locally and not analysed.
+
+## Match data is not included
+
+The data belongs to GRID, Riot Games and Cloud9, and its licence does not allow it to be published. This repository has no match files, no maps or tables built from them, and no trained models. Registered participants build all of that locally from the official starter repository.
 
 ## Set up
 
@@ -69,12 +74,12 @@ Tactics were learned on the earlier 70% of matches and tested on the rest.
 
 | Question | Result |
 |---|---|
-| Can the plant area be read at 20 s? | Right in 67% of 7,520 rounds; always naming the usual area gets 49% |
+| In rounds that end in a plant, can the area be read at 20 s? | Right in 67% of 7,520 rounds; always naming the usual area gets 49% |
 | And when the model is at least 70% sure? | Right in 83%, about 46% of rounds |
 | Do a team's favourite openings predict its next matches? | No measurable gain over the league average |
 | Does it cost the defence when its first loss is a player with no teammate within 15 m? | About 2 rounds per 100 over 38,298 rounds; found on earlier matches, confirmed on later ones |
 
-These are associations, not proof of cause. Rating weights are a stated choice, not a proven optimum.
+These numbers were measured on the real data before the latest changes to the odds and have not been run again since. They are associations, not proof of cause. Rating weights are a stated choice, not a proven optimum.
 
 ## Limits
 
@@ -86,7 +91,7 @@ These are associations, not proof of cause. Rating weights are a stated choice, 
 
 `npm run check:leak` fails if match data, or anything built from it, is in `dist/`, in the demo folder or tracked by git. Every build leaves `public/data/` out and runs the same check on itself.
 
-`scripts/` drives the real pages in Microsoft Edge: `intro.mjs`, `coach.mjs`, `match.mjs`, `layout.mjs`, `framing.mjs` and `perf.mjs`. They need the dev server running and the data built.
+`npm test` opens every page in Chromium, Chrome or Edge on the demo data and checks loading, controls, layout, empty and error states, and that the brief prints on one page. `python -m pytest` covers the pipeline (install `requirements-dev.txt` first). GitHub Actions runs all of these on every push, without match data.
 
 ## Art and licences
 
