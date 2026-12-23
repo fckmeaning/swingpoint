@@ -77,6 +77,23 @@ const layoutAudit = () => {
     if (x > 2 && y > 2) tagOverlaps++
   }))
   if (tagOverlaps) out.push(`${tagOverlaps} player name labels overlap`)
+  const badges = [...document.querySelectorAll('[data-util-badge]')]
+    .filter(e => e.style.display !== 'none')
+    .map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 1 && r.height > 1)
+  const calls = [...document.querySelectorAll('.call, .pop')]
+    .filter(e => e.style.display !== 'none')
+    .map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 1 && r.height > 1)
+  let badgeOverlaps = 0
+  badges.forEach((q, i) => {
+    if (q.left < -2 || q.top < -2 || q.right > innerWidth + 2 || q.bottom > innerHeight + 2) badgeOverlaps++
+    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...boxes.map(([, r]) => r)]) {
+      const [x, y] = cross(q, w)
+      if (x > 2 && y > 2) badgeOverlaps++
+    }
+  })
+  if (badgeOverlaps) out.push(`${badgeOverlaps} utility badge overlaps`)
   return out
 }
 
@@ -327,34 +344,53 @@ if (!hasDemo) {
     }
   })
 
-  // 5b. Utility in 3D (A4) & Reduced Motion (A5)
-  await test('3D utility & reduced motion: estimated landing label renders and reduced motion holds', async () => {
+  // 5b. Utility in 3D (A4), Operator silhouette & Reduced Motion (A5) across maps
+  await test('3D utility, Operator & reduced motion: estimated landing renders with zero overlaps', async () => {
     const { page, errors } = await openPage({ width: 1280, height: 720 })
     try {
       await page.emulateMedia({ reducedMotion: 'reduce' })
-      // Dynamically find any round with an ability cast that has an estimated destination (`to`)
+      // Dynamically find ability rounds across distinct maps + an Operator round
       await page.goto(`${server.url}/coach.html`, { waitUntil: 'domcontentloaded' })
-      const probe = await page.evaluate(async () => {
+      const probes = await page.evaluate(async () => {
         const ids = await fetch('/data/rounds/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
-        for (const id of ids.slice(0, 20)) {
+        const byMap = {}
+        let opRound = null
+        for (const id of ids.slice(0, 120)) {
           const R = await fetch(`/data/rounds/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
-          const ev = R?.events?.find(e => e.kind === 'ability' && e.cast && e.to && e.how !== 'hit')
-          if (ev) return { id, t: ev.t + 0.8 }
+          if (!R) continue
+          if (!byMap[R.map]) {
+            const ev = R.events?.find(e => e.kind === 'ability' && e.cast && e.to && e.how !== 'hit')
+            if (ev) byMap[R.map] = { id, map: R.map, t: ev.t + 0.8 }
+          }
+          if (!opRound) {
+            const op = Object.values(R.players || {}).find(p => (p.items || []).some(i => /operator/i.test(i)))
+            if (op) opRound = { id, who: op.name }
+          }
+          if (Object.keys(byMap).length >= 3 && opRound) break
         }
-        return null
+        return { maps: Object.values(byMap), opRound }
       })
-      const url = probe ? `${server.url}/?round=${probe.id}&t=${probe.t}&mode=director` : `${server.url}/?t=20&mode=director`
-      await page.goto(url)
-      await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
-      await page.waitForTimeout(500)
-      if (probe) {
+      const list = probes.maps.length ? probes.maps : [{ id: null, map: 'default', t: 20 }]
+      let sawEst = false
+      for (const probe of list) {
+        const url = probe.id ? `${server.url}/?round=${probe.id}&t=${probe.t}&mode=director` : `${server.url}/?t=20&mode=director`
+        await page.goto(url)
+        await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
+        await page.waitForTimeout(500)
         await page.evaluate(t => { window.__replay.S.play = false; window.__replay.seek(t) }, probe.t)
-        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))))
         const est = await page.evaluate(() => [...document.querySelectorAll('[data-util-badge="est"]')].filter(e => e.style.display !== 'none').map(e => e.textContent))
-        assert(est.some(t => /Est\. landing/i.test(t)), `expected visible "Est. landing" badge on ${probe.id} at t=${probe.t}, got ${JSON.stringify(est)}`)
+        if (est.some(t => /Est\. landing/i.test(t))) sawEst = true
+        const hudIssues = await page.evaluate(layoutAudit)
+        assert(hudIssues.length === 0, `reduced-motion layout issues on ${probe.map}: ${hudIssues.join('; ')}`)
       }
-      const hudIssues = await page.evaluate(layoutAudit)
-      assert(hudIssues.length === 0, `reduced-motion layout issues: ${hudIssues.join('; ')}`)
+      if (probes.maps.length) assert(sawEst, 'expected visible "Est. landing" badge on at least one ability round')
+      if (probes.opRound) {
+        await page.goto(`${server.url}/?round=${probes.opRound.id}&t=10&mode=follow&who=${encodeURIComponent(probes.opRound.who)}`)
+        await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
+        const hasOp = await page.evaluate(() => [...window.__replay.actors.values()].some(a => a.operator && a.rifle.children.length >= 3))
+        assert(hasOp, `expected Operator procedural silhouette on ${probes.opRound.id}`)
+      }
       assert(errors.length === 0, errors.join('; '))
     } finally {
       await page.close()

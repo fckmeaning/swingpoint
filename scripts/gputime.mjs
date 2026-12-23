@@ -7,7 +7,8 @@ const browser = await launchBrowser({ headed: true, gpu: dgpu ? 'high' : 'low', 
 const demoDir = detectDemoDir()
 const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
 if (demoDir) await routeDemoData(p, demoDir)
-p.on('pageerror', e => console.error(e.message))
+let failed = 0
+p.on('pageerror', e => { failed++; console.error(e.message) })
 for (const t of [20, 66]) {
   await p.goto(`${server.url}/?t=${t}&fixed=1`)
   await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
@@ -39,3 +40,4 @@ for (const t of [20, 66]) {
 }
 await browser.close()
 await server.stop()
+if (failed) process.exit(1)

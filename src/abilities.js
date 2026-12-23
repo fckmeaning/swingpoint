@@ -33,7 +33,7 @@ function makeBadge(kind) {
   d.style.cssText = [
     'position:fixed', 'left:0', 'top:0', 'pointer-events:none', 'z-index:2', 'display:none',
     'font:600 11px/1.25 "Overpass Variable",system-ui,sans-serif', 'letter-spacing:.01em',
-    'color:#f4f0e6', 'background:rgba(16,22,25,.86)', 'border:1px solid rgba(255,255,255,.18)',
+    'color:#f4f0e6', 'background:rgba(16,22,25,.88)', 'border:1px solid rgba(255,255,255,.18)',
     'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:5px', 'padding:3px 7px',
     'white-space:nowrap', 'box-shadow:0 2px 8px rgba(0,0,0,.35)',
   ].join(';')
@@ -46,7 +46,7 @@ function makeBadge(kind) {
   return d
 }
 
-// Dashed 10m x 10m floor square (or rotated corner bracket for defence) marking an X4 repeated cast-origin cell.
+// Dashed 10m x 10m floor square (rotated 45° diamond for defence) marking an X4 repeated cast-origin cell.
 function makeOriginZoneMesh() {
   const half = 4.85, segs = 16, pts = []
   const edge = (x0, z0, x1, z1) => {
@@ -89,12 +89,15 @@ export function makeAbilities(scene, R, HEX) {
     const f = FAMILY[e.family] ?? FAMILY.control
     const length = path ? path.reduce((s, p, i) => i ? s + p.distanceTo(path[i - 1]) : 0, 0) : 0
     const fly = path ? Math.min(1.9, Math.max(.18, length / (SPEED[e.family] ?? 18))) : .25
-    const view = e.view?.length >= 3 ? new THREE.Vector3(...e.view).normalize() : null
+    const view = e.view?.length >= 3 ? new THREE.Vector3(...e.view) : null
+    if (view && view.lengthSq() > 1e-6) view.normalize()
+    const team = R.players[e.actor]?.team ?? R.att
     return {
-      e, f, path, length, fly, view,
+      e, f, path, length, fly, view: view && view.lengthSq() > 1e-6 ? view : null,
       who: R.players[e.actor]?.name ?? '',
       agent: R.players[e.actor]?.agent ?? '',
-      team: R.players[e.actor]?.team ?? R.att,
+      team,
+      side: team === R.att ? 'att' : 'def',
       end: e.t + fly + f.life,
       from: new THREE.Vector3(...e.cast),
       to: e.to ? new THREE.Vector3(...e.to) : null,
@@ -141,9 +144,42 @@ export function makeAbilities(scene, R, HEX) {
   const aimRays = pool(6, makeAimRay)
   const originZones = pool(6, makeOriginZoneMesh)
 
-  // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD)
+  // Floating labels for estimated landing rings & X4 repeated cast-origin zones (non-blocking, clipped clear of HUD and player tags)
   const estBadges = Array.from({ length: 4 }, () => makeBadge('est'))
-  const repBadges = Array.from({ length: 4 }, () => makeBadge('repeat'))
+  const repBadges = Array.from({ length: 2 }, () => makeBadge('repeat'))
+
+  // Resolve floor height for an X4 origin cell (supports elevated floors/multi-level maps, not just y=0).
+  const floorRay = new THREE.Raycaster()
+  const down = new THREE.Vector3(0, -1, 0)
+  function floorHeightAt(wx, wz, team, ability) {
+    // 1. Prefer matching recorded cast height near this cell
+    let bestD = Infinity, bestY = null
+    for (const c of casts) {
+      if (c.team !== team) continue
+      const d = Math.hypot(c.from.x - wx, c.from.z - wz)
+      if (d <= 6.5 && (c.e.ability === ability || bestY === null) && d < bestD) {
+        bestD = d; bestY = c.from.y
+      }
+    }
+    if (bestY !== null) return bestY
+    // 2. Fallback to nearest player track sample near this cell
+    for (const tr of Object.values(R.tracks || {})) {
+      for (const pt of tr) {
+        const d = Math.hypot(pt[1] - wx, pt[3] - wz)
+        if (d <= 8 && d < bestD) { bestD = d; bestY = pt[2] }
+      }
+    }
+    if (bestY !== null) return bestY
+    // 3. Fallback to downward raycast against static map meshes in scene
+    const targets = []
+    scene.traverse(o => { if (o.isMesh && o.receiveShadow && o.visible) targets.push(o) })
+    if (targets.length) {
+      floorRay.set(v.set(wx, 60, wz), down)
+      const hit = floorRay.intersectObjects(targets, false)[0]
+      if (hit) return hit.point.y
+    }
+    return 0
+  }
 
   // Load Codex X4 repeated cast-origin groups asynchronously so initial 3D load stays fast.
   const repeats = []
@@ -153,10 +189,9 @@ export function makeAbilities(scene, R, HEX) {
       if (!ur.ok) return
       const U = await ur.json()
       const groups = (U?.groups ?? []).filter(g =>
-        g.map === R.map && ((g.side === 'att' && g.team === R.att) || (g.side === 'def' && g.team === R.def))
+        g.map === R.map && ((g.side === 'att' && String(g.team) === String(R.att)) || (g.side === 'def' && String(g.team) === String(R.def)))
       )
       if (!groups.length) return
-      // Resolve map origin offset (cx, cy) if needed; relay uses 0,0.
       let cx = 0, cy = 0
       try {
         const cr = await fetch('/data/coach.json')
@@ -169,13 +204,15 @@ export function makeAbilities(scene, R, HEX) {
       for (const g of groups) {
         const [fx, fy] = g.origin
         const wx = fy - cy, wz = cx - fx
-        const item = { ...g, pos: new THREE.Vector3(wx, 0.08, wz) }
+        const fy3 = floorHeightAt(wx, wz, String(g.team), g.ability)
+        const cellKey = `${g.team}|${g.side}|${Math.round(wx)}|${Math.round(wz)}`
+        const item = { ...g, team: String(g.team), cellKey, pos: new THREE.Vector3(wx, fy3 + 0.08, wz) }
         repeats.push(item)
         // Link matching casts in this round to their X4 recurring pattern
         for (const c of casts) {
-          if (c.team === g.team && c.e.ability === g.ability && Math.abs(c.e.t - g.start) <= 12 &&
+          if (String(c.team) === item.team && c.e.ability === g.ability && Math.abs(c.e.t - g.start) <= 12 &&
               Math.abs(c.from.x - wx) <= 6.5 && Math.abs(c.from.z - wz) <= 6.5) {
-            c.repeat = item
+            if (!c.repeat || item.rounds > c.repeat.rounds) c.repeat = item
           }
         }
       }
@@ -189,53 +226,73 @@ export function makeAbilities(scene, R, HEX) {
     return i < 0 ? out.copy(c.path[0]) : out.lerpVectors(c.path[i], c.path[i + 1], x - i)
   }
 
-  let hudBoxes = [], boxTick = 0
-  const getHudBoxes = () => {
-    if (boxTick++ % 15 === 0) {
-      hudBoxes = ['#top', '#foot', '#story', '#card', '#impact', '#about', '#intro']
-        .map(s => document.querySelector(s))
-        .filter(e => e && !e.hidden && getComputedStyle(e).display !== 'none' && e.offsetHeight > 10)
+  // Batch-read all HUD panels and live player/callout labels ONCE per draw() before writing any badge DOM.
+  let staticBoxes = [], staticTick = 0
+  function snapshotObstacles() {
+    if (staticTick++ % 15 === 0) {
+      staticBoxes = ['#top > *', '#foot > *', '#story', '#card', '#impact', '#about', '#intro']
+        .flatMap(s => [...document.querySelectorAll(s)])
+        .filter(e => e && !e.hidden && getComputedStyle(e).display !== 'none' && e.offsetWidth > 1 && e.offsetHeight > 1)
         .map(e => e.getBoundingClientRect())
     }
-    return hudBoxes
+    const dynamic = []
+    for (const e of document.querySelectorAll('.tag, .call, .pop')) {
+      if (e.style.display === 'none') continue
+      const r = e.getBoundingClientRect()
+      if (r.width > 1 && r.height > 1) dynamic.push(r)
+    }
+    return [...staticBoxes, ...dynamic]
   }
+  addEventListener('resize', () => { staticTick = 0 })
 
-  function placeBadge(el, worldPos, camera, colorHex, line1, line2, opacity, placed = []) {
+  const hitsAny = (r, list, pad = 4) => list.some(o => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad)
+
+  function placeBadge(el, worldPos, camera, colorHex, line1, line2, opacity, obstacles, placed) {
     if (document.body.classList.contains('intro')) { el.style.display = 'none'; return false }
     proj.copy(worldPos).project(camera)
-    if (proj.z > 1 || Math.abs(proj.x) > 0.88 || Math.abs(proj.y) > 0.72) { el.style.display = 'none'; return false }
+    if (proj.z > 1 || Math.abs(proj.x) > 0.88 || Math.abs(proj.y) > 0.74) { el.style.display = 'none'; return false }
     const vw = innerWidth, vh = innerHeight
-    let px = (proj.x + 1) / 2 * vw, py = (1 - proj.y) / 2 * vh
-    if (el._l1 !== line1 || el._l2 !== line2) {
+    const ax = (proj.x + 1) / 2 * vw, ay = (1 - proj.y) / 2 * vh
+    if (el._l1 !== line1 || el._l2 !== line2 || el._c !== colorHex) {
       el.children[0].textContent = line1
       el.children[1].textContent = line2
       el.style.setProperty('--c', colorHex)
-      el._l1 = line1; el._l2 = line2; el._w = 0
+      el._l1 = line1; el._l2 = line2; el._c = colorHex
+      el.style.display = ''
+      el.style.visibility = 'hidden'
+      el._w = el.offsetWidth || 180
+      el._h = el.offsetHeight || 34
+      el.style.visibility = ''
     }
-    el.style.display = ''
-    const hw = ((el._w ||= el.offsetWidth) || 190) / 2 + 8
-    const hh = (el.offsetHeight || 36) + 8
-    const busy = getHudBoxes()
-    // Clamp inside safe viewport margins first
-    px = THREE.MathUtils.clamp(px, hw + 12, vw - hw - 12)
-    py = THREE.MathUtils.clamp(py, hh + 96, vh - 86)
-    const rect = (cx, by) => ({ left: cx - hw, right: cx + hw, top: by - hh, bottom: by })
-    const hits = (r, o) => r.left < o.right + 4 && r.right > o.left - 4 && r.top < o.bottom + 4 && r.bottom > o.top - 4
-    // Try shifting upward if colliding with a HUD panel or another badge
-    for (let tries = 0; tries < 3; tries++) {
-      const r = rect(px, py)
-      const hit = busy.find(b => hits(r, b)) || placed.find(b => hits(r, b))
-      if (!hit) break
-      py = hit.top - 8
+    const hw = el._w / 2 + 4, hh = el._h + 4
+    const minX = hw + 10, maxX = vw - hw - 10, minY = hh + 88, maxY = vh - 82
+    if (minX > maxX || minY > maxY) { el.style.display = 'none'; return false }
+
+    // Try clean candidate positions around the anchor: above, below, right, left, and diagonal nudges.
+    const candidates = [
+      [ax, ay - 10],
+      [ax, ay + hh + 24],
+      [ax + hw + 28, ay - 4],
+      [ax - hw - 28, ay - 4],
+      [ax, ay - hh - 22],
+      [ax + hw + 28, ay + hh + 18],
+      [ax - hw - 28, ay + hh + 18],
+      [ax, ay - hh * 2 - 28],
+    ]
+    for (const [cx0, by0] of candidates) {
+      const cx = THREE.MathUtils.clamp(cx0, minX, maxX)
+      const by = THREE.MathUtils.clamp(by0, minY, maxY)
+      const r = { left: cx - hw, right: cx + hw, top: by - hh, bottom: by }
+      if (!hitsAny(r, obstacles, 5) && !hitsAny(r, placed, 6)) {
+        placed.push(r)
+        el.style.display = ''
+        el.style.opacity = String(opacity.toFixed(2))
+        el.style.transform = `translate(${cx.toFixed(1)}px,${by.toFixed(1)}px) translate(-50%,-100%)`
+        return true
+      }
     }
-    const finalRect = rect(px, py)
-    if (finalRect.top < 88 || busy.some(b => hits(finalRect, b)) || placed.some(b => hits(finalRect, b))) {
-      el.style.display = 'none'; return false
-    }
-    placed.push(finalRect)
-    el.style.opacity = String(opacity.toFixed(2))
-    el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-100%)`
-    return true
+    el.style.display = 'none'
+    return false
   }
 
   return {
@@ -244,47 +301,21 @@ export function makeAbilities(scene, R, HEX) {
     draw(t, camera) {
       const calm = reducedMotion()
       const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0, est: 0, rep: 0 }
+      const obstacles = snapshotObstacles()
       const placed = []
       const take = (k, list) => n[k] < list.length ? (list[n[k]].visible = true, list[n[k]++]) : null
 
-      // 1. Render Codex X4 repeated cast-origin zones during their timing window
-      for (const g of repeats) {
-        const dt = t - g.start
-        if (dt < -2 || dt > 12) continue
-        const z = take('zones', originZones)
-        if (!z) break
-        const fade = ease(dt, -2, 0) * (1 - ease(dt, 9.5, 12))
-        const pulse = calm ? 1 : (0.85 + 0.15 * Math.sin(t * 2.4))
-        const teamHex = HEX[g.team] ?? '#2fd3e6'
-        z.position.copy(g.pos)
-        // Shape cue for color-blind accessibility: attack is axis-aligned square, defence rotates 45° diamond
-        z.rotation.y = g.side === 'def' ? Math.PI / 4 : 0
-        z.userData.lines.material.color.set(teamHex)
-        z.userData.lines.material.opacity = 0.65 * fade * pulse
-        z.userData.fill.material.color.set(teamHex)
-        z.userData.fill.material.opacity = 0.09 * fade * pulse
-        if (n.rep < repBadges.length && fade > 0.25) {
-          const gainTxt = g.gain ? `, ${signedPct(g.gain.value)} vs odds` : ''
-          const ok = placeBadge(
-            repBadges[n.rep],
-            w.copy(g.pos).add(v.set(0, 0.35, 0)),
-            camera,
-            teamHex,
-            `${nice(g.ability)} · cast origin (${g.rounds} rds)`,
-            `${nice(g.agent)} · ${g.matches} matches${gainTxt}`,
-            fade * 0.92,
-            placed
-          )
-          if (ok) n.rep++
-        }
-      }
+      // Track active casts so landing badges get placement priority and matching X4 cells rise to the top.
+      const activeCastCells = new Set()
 
-      // 2. Render recorded casts, cast-origin aim rays, and labeled estimated/hit destinations
+      // 1. Render recorded casts, cast-origin aim rays, and labeled estimated/hit destinations FIRST
       for (const c of casts) {
         const a = t - c.e.t
         if (a < 0 || t > c.end) continue
+        if (c.repeat) activeCastCells.add(c.repeat.cellKey)
         const fam = c.e.family, b = a - c.fly, team = HEX[c.team] ?? '#2fd3e6', left = 1 - ease(t, c.end - .7, c.end)
         const isHit = c.e.how === 'hit'
+        const sideTag = c.side === 'att' ? 'ATK' : 'DEF'
 
         if (a < 1.3) {
           const m = take('sigils', sigils)
@@ -295,18 +326,24 @@ export function makeAbilities(scene, R, HEX) {
             m.material.uniforms.a.value = 2.0 * (1 - ease(a, .6, 1.3))
             m.material.uniforms.k.value = calm ? 0.5 : a * 4
           }
-          // Cast-origin aim vector ray (shows recorded direction without claiming landing)
+          // Cast-origin horizontal aim vector ray (shows recorded direction without claiming landing)
           if (c.view || c.to) {
             const ray = take('rays', aimRays)
             if (ray) {
               const p = ray.geometry.attributes.position
-              const dir = c.view ? v.copy(c.view) : v.subVectors(c.to, c.from).setY(0).normalize()
-              const span = c.to ? Math.min(c.from.distanceTo(c.to), 12) : 5.5
-              p.setXYZ(0, c.from.x, c.from.y + 0.22, c.from.z)
-              p.setXYZ(1, c.from.x + dir.x * span, c.from.y + 0.22, c.from.z + dir.z * span)
-              p.needsUpdate = true
-              ray.material.color.set(team)
-              ray.material.opacity = 0.65 * (1 - ease(a, .7, 1.3))
+              if (c.view) v.set(c.view.x, 0, c.view.z)
+              else v.subVectors(c.to, c.from).setY(0)
+              if (v.lengthSq() > 1e-4) {
+                v.normalize()
+                const span = c.to ? Math.min(c.from.distanceTo(c.to), 12) : 5.5
+                p.setXYZ(0, c.from.x, c.from.y + 0.22, c.from.z)
+                p.setXYZ(1, c.from.x + v.x * span, c.from.y + 0.22, c.from.z + v.z * span)
+                p.needsUpdate = true
+                ray.material.color.set(team)
+                ray.material.opacity = 0.65 * (1 - ease(a, .7, 1.3))
+              } else {
+                ray.visible = false
+              }
             }
           }
         }
@@ -368,8 +405,9 @@ export function makeAbilities(scene, R, HEX) {
                 camera,
                 team,
                 `Est. landing · ${nice(c.e.ability)}`,
-                `${c.who || nice(c.agent)} (cast origin only${repTag})`,
+                `${c.who || nice(c.agent)} (${sideTag}) · cast origin only${repTag}`,
                 left * 0.92,
+                obstacles,
                 placed
               )
               if (ok) n.est++
@@ -396,8 +434,9 @@ export function makeAbilities(scene, R, HEX) {
               camera,
               team,
               `${isHit ? 'Hit' : 'Est. landing'} · ${nice(c.e.ability)}`,
-              `${c.who || nice(c.agent)} · ${c.f.label}${repTag}`,
+              `${c.who || nice(c.agent)} (${sideTag}) · ${c.f.label}${repTag}`,
               left * 0.92,
+              obstacles,
               placed
             )
             if (ok) n.est++
@@ -422,6 +461,64 @@ export function makeAbilities(scene, R, HEX) {
           const s = take('orbs', orbs), g = halo[n.orbs - 1]; if (s) { const u = calm ? 0.25 * left : Math.exp(-b * 4); s.position.copy(c.to); s.position.y += .7; s.scale.setScalar(1 + 5 * (1 - u)); s.material.color.set(c.f.color).multiplyScalar(3 * u); g.visible = true; g.position.copy(s.position); g.scale.setScalar(2 + 5 * u); g.material.color.set(c.f.color).multiplyScalar(1.5 * u) }
         } else if (fam === 'trap and turret') {
           const m = take('nodes', nodes); if (m) { m.position.copy(c.to); m.position.y += .22; m.rotation.y = calm ? 0 : b * .8; m.scale.setScalar(Math.max(.01, pop * left)); m.userData.l.color.set(team).multiplyScalar(calm ? 1.8 : (1.6 + .8 * Math.sin(b * 6))) }
+        }
+      }
+
+      // 2. Render Codex X4 repeated cast-origin zones deduplicated by 10m cell (no stacked floor fills or label walls)
+      const byCell = new Map()
+      for (const g of repeats) {
+        const dt = t - g.start
+        if (dt < -2 || dt > 12) continue
+        const fade = ease(dt, -2, 0) * (1 - ease(dt, 9.5, 12))
+        if (fade <= 0.01) continue
+        let cell = byCell.get(g.cellKey)
+        if (!cell) {
+          cell = { key: g.cellKey, pos: g.pos, team: g.team, side: g.side, fade: 0, groups: [], abilities: new Set() }
+          byCell.set(g.cellKey, cell)
+        }
+        cell.fade = Math.max(cell.fade, fade)
+        cell.groups.push(g)
+        cell.abilities.add(g.ability)
+      }
+      const activeCells = [...byCell.values()].sort((a, b) => {
+        const ac = activeCastCells.has(a.key) ? 1 : 0, bc = activeCastCells.has(b.key) ? 1 : 0
+        if (ac !== bc) return bc - ac
+        const am = Math.max(...a.groups.map(x => x.rounds)), bm = Math.max(...b.groups.map(x => x.rounds))
+        return bm - am
+      })
+      for (const cell of activeCells) {
+        const z = take('zones', originZones)
+        if (!z) break
+        const pulse = calm ? 1 : (0.85 + 0.15 * Math.sin(t * 2.4))
+        const teamHex = HEX[cell.team] ?? '#2fd3e6'
+        z.position.copy(cell.pos)
+        // Shape cue for color-blind accessibility: attack is axis-aligned square, defence rotates 45° diamond
+        z.rotation.y = cell.side === 'def' ? Math.PI / 4 : 0
+        z.userData.lines.material.color.set(teamHex)
+        z.userData.lines.material.opacity = 0.65 * cell.fade * pulse
+        z.userData.fill.material.color.set(teamHex)
+        z.userData.fill.material.opacity = 0.09 * cell.fade * pulse
+        if (n.rep < repBadges.length && cell.fade > 0.25) {
+          cell.groups.sort((a, b) => b.rounds - a.rounds)
+          const top = cell.groups[0]
+          const extraAbilities = cell.abilities.size - 1
+          const gainTxt = top.gain ? `, ${signedPct(top.gain.value)} vs odds` : ''
+          const sideTag = cell.side === 'att' ? 'ATK' : 'DEF'
+          const title = extraAbilities > 0
+            ? `${nice(top.ability)} +${extraAbilities} · cast origin (${top.rounds} rds)`
+            : `${nice(top.ability)} · cast origin (${top.rounds} rds)`
+          const ok = placeBadge(
+            repBadges[n.rep],
+            w.copy(cell.pos).add(v.set(0, 0.35, 0)),
+            camera,
+            teamHex,
+            title,
+            `${nice(top.agent)} (${sideTag}) · ${top.matches}m${gainTxt}`,
+            cell.fade * 0.92,
+            obstacles,
+            placed
+          )
+          if (ok) n.rep++
         }
       }
 

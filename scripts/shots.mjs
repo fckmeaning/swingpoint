@@ -14,8 +14,9 @@ const browser = await launchBrowser({ gpu: 'high' })
 const demoDir = detectDemoDir()
 const p = await browser.newPage({ viewport: { width, height } })
 if (demoDir) await routeDemoData(p, demoDir)
-p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 900)) })
-p.on('pageerror', e => console.error('PAGEERROR', e.message, e.stack?.slice(0, 300)))
+let failed = 0
+p.on('console', m => { if (m.type() === 'error') { failed++; console.error('console.error', m.text().slice(0, 900)) } else if (m.type() === 'warning') console.log('warning', m.text().slice(0, 900)) })
+p.on('pageerror', e => { failed++; console.error('PAGEERROR', e.message, e.stack?.slice(0, 300)) })
 
 const roundParam = arg('round') ? `round=${encodeURIComponent(arg('round'))}&` : ''
 await p.goto(`${server.url}/?${roundParam}t=${times[0]}&mode=${mode}`)
@@ -29,3 +30,4 @@ for (const t of times) {
 }
 await browser.close()
 await server.stop()
+if (failed) process.exit(1)
