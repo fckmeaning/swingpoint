@@ -17,7 +17,8 @@ if (demoDir) await routeDemoData(p, demoDir)
 p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 900)) })
 p.on('pageerror', e => console.error('PAGEERROR', e.message, e.stack?.slice(0, 300)))
 
-await p.goto(`${server.url}/?t=${times[0]}&mode=${mode}`)
+const roundParam = arg('round') ? `round=${encodeURIComponent(arg('round'))}&` : ''
+await p.goto(`${server.url}/?${roundParam}t=${times[0]}&mode=${mode}`)
 await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
 for (const t of times) {
   await p.evaluate(t => { window.__replay.S.play = false; window.__replay.seek(+t) }, t)

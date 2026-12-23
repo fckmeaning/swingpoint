@@ -99,20 +99,23 @@ export async function loadWorld(name, renderer) {
   // Plant areas, numbered left to right as on the review page and printed flat on the floor.
   sites.forEach(([x, z], i) => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')
-    g.strokeStyle = g.fillStyle = '#f1ead9'; g.lineWidth = 9; g.setLineDash([34, 17]); g.beginPath(); g.arc(128, 128, 118, 0, 7); g.stroke()
+    g.fillStyle = 'rgba(18,25,28,0.30)'; g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.fill()
+    g.strokeStyle = g.fillStyle = '#f4efe2'; g.lineWidth = 9; g.setLineDash([34, 17]); g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.stroke()
     g.font = '800 150px "Overpass Variable", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(i + 1, 128, 182)
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
     const hits = new THREE.Raycaster(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0)).intersectObject(ground)
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(8, 8, 1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }))
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(8, 8, 1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: .72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }))
     m.position.set(x, (hits[0]?.point.y ?? 0) + .06, z); group.add(m)
   })
 
   let next = 0
-  const rimPos = arr('rimPos'), outline = []; for (let i = 0; i < rimPos.length; i += 60) outline.push(new THREE.Vector3(rimPos[i], rimPos[i + 1], rimPos[i + 2]))
+  const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const rimPos = arr('rimPos'), outline = [], stride = Math.max(3, Math.floor(rimPos.length / 180) * 3)
+  for (let i = 0; i < rimPos.length; i += stride) outline.push(new THREE.Vector3(rimPos[i], rimPos[i + 1], rimPos[i + 2]))
   return {
     outline, group, spec, topAt, hidden, sun: new THREE.Vector3(...spec.sun), walls, ground,
     time: t => { u.uTime.value = t },
-    wave(x, z, start, strength, color) { waves[next].set(x, z, start, strength); tint[next].copy(color); next = (next + 1) % WAVES },
+    wave(x, z, start, strength, color) { if (reducedMotion()) return; waves[next].set(x, z, start, strength); tint[next].copy(color); next = (next + 1) % WAVES },
     calm() { for (const w of waves) w.z = -99 }
   }
 }

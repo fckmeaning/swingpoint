@@ -327,6 +327,40 @@ if (!hasDemo) {
     }
   })
 
+  // 5b. Utility in 3D (A4) & Reduced Motion (A5)
+  await test('3D utility & reduced motion: estimated landing label renders and reduced motion holds', async () => {
+    const { page, errors } = await openPage({ width: 1280, height: 720 })
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      // Dynamically find any round with an ability cast that has an estimated destination (`to`)
+      await page.goto(`${server.url}/coach.html`, { waitUntil: 'domcontentloaded' })
+      const probe = await page.evaluate(async () => {
+        const ids = await fetch('/data/rounds/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
+        for (const id of ids.slice(0, 20)) {
+          const R = await fetch(`/data/rounds/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
+          const ev = R?.events?.find(e => e.kind === 'ability' && e.cast && e.to && e.how !== 'hit')
+          if (ev) return { id, t: ev.t + 0.8 }
+        }
+        return null
+      })
+      const url = probe ? `${server.url}/?round=${probe.id}&t=${probe.t}&mode=director` : `${server.url}/?t=20&mode=director`
+      await page.goto(url)
+      await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
+      await page.waitForTimeout(500)
+      if (probe) {
+        await page.evaluate(t => { window.__replay.S.play = false; window.__replay.seek(t) }, probe.t)
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const est = await page.evaluate(() => [...document.querySelectorAll('[data-util-badge="est"]')].filter(e => e.style.display !== 'none').map(e => e.textContent))
+        assert(est.some(t => /Est\. landing/i.test(t)), `expected visible "Est. landing" badge on ${probe.id} at t=${probe.t}, got ${JSON.stringify(est)}`)
+      }
+      const hudIssues = await page.evaluate(layoutAudit)
+      assert(hudIssues.length === 0, `reduced-motion layout issues: ${hudIssues.join('; ')}`)
+      assert(errors.length === 0, errors.join('; '))
+    } finally {
+      await page.close()
+    }
+  })
+
   // 6. Match review page loads with no errors, switches teams and tabs
   await test('match page: loads cleanly, opens sample match, switches teams and tabs', async () => {
     const { page, errors } = await openPage({ width: 1440, height: 900 })
@@ -380,6 +414,14 @@ if (!hasDemo) {
         await page.waitForTimeout(200)
         const matchOver = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
         assert(matchOver <= 1, `match.html horizontal overflow ${matchOver}px at ${width}x${height}`)
+
+        // Scouting brief page (if present in this branch)
+        const briefRes = await page.goto(`${server.url}/brief.html`).catch(() => null)
+        if (briefRes && briefRes.status() === 200) {
+          await page.waitForTimeout(450)
+          const briefOver = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+          assert(briefOver <= 1, `brief.html horizontal overflow ${briefOver}px at ${width}x${height}`)
+        }
 
         // 3D page (intro + active playback at key timestamp)
         await page.goto(`${server.url}/`)

@@ -114,10 +114,19 @@ export class Actor {
     this.rifle = body.rifle.clone()
     this.rifle.traverse(dress)
     this.side = !(info.items || []).some(i => LONG.test(i))
+    this.operator = (info.items || []).some(i => /operator/i.test(i))
     if (this.side) { // sidearm: same grip and muzzle line, short body
       this.rifle.clear(); this.rifle.geometry &&= new THREE.BufferGeometry()
       const add = (w, h, d, y, z, m, tilt = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(0, y, z); b.rotation.x = tilt; b.castShadow = true; this.rifle.add(b) }
       add(.034, .12, .052, -.02, -.01, gear, .2); add(.036, .046, .21, .062, .07, gear); add(.038, .016, .12, .09, .06, shiny); add(.018, .018, .05, .064, .195, gear)
+    } else if (this.operator) { // sniper silhouette: extended barrel and scope so Operator holders read at a glance
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.014, .018, .44, 8).rotateX(Math.PI / 2), gear)
+      barrel.position.set(0, .078, .92); barrel.castShadow = true
+      const scope = new THREE.Mesh(new THREE.CylinderGeometry(.024, .022, .26, 8).rotateX(Math.PI / 2), shiny)
+      scope.position.set(0, .145, .14); scope.castShadow = true
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(.020, .020, .02, 8).rotateX(Math.PI / 2), this.glow)
+      lens.position.set(0, .145, .28)
+      this.rifle.add(barrel, scope, lens)
     }
     this.bone = n => this.model.getObjectByName(n)
     this.mixer = new THREE.AnimationMixer(this.model)
@@ -248,7 +257,7 @@ export class Actor {
     aim(low, hand.getWorldPosition(new THREE.Vector3()).sub(b2), end.sub(b2), w)
   }
 
-  muzzle(out) { return this.rifle.localToWorld(out.set(0, .07, this.side ? .23 : .78)) }
+  muzzle(out) { return this.rifle.localToWorld(out.set(0, .07, this.side ? .23 : this.operator ? 1.14 : .78)) }
 }
 
 export const turn = d => Math.atan2(Math.sin(d), Math.cos(d))

@@ -17,7 +17,7 @@ export function portraits(renderer, env, actors) {
     renderer.setRenderTarget(target); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(scene, cam); renderer.readRenderTargetPixels(target, 0, 0, N, N, px)
     const cv = document.createElement('canvas'); cv.width = cv.height = N
     const g = cv.getContext('2d'), im = g.createImageData(N, N)
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = (y * N + x) * 4, o = ((N - 1 - y) * N + x) * 4; for (let k = 0; k < 3; k++) im.data[o + k] = 255 * (px[i + k] / 255) ** (1 / 2.2); im.data[o + 3] = px[i + 3] }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = (y * N + x) * 4, o = ((N - 1 - y) * N + x) * 4; for (let k = 0; k < 3; k++) im.data[o + k] = Math.min(255, Math.max(0, Math.round(255 * (px[i + k] / 255) ** (1 / 2.2)))); im.data[o + 3] = px[i + 3] }
     g.putImageData(im, 0, 0); out[id] = cv.toDataURL()
     a.rifle.visible = true; home.add(a.root)
   }
