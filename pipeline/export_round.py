@@ -350,8 +350,8 @@ def batch(job):
     folder = ingest.ROOT / "public" / "data" / "rounds"
     with threadpool_limits(1):
         for sid in sids:
+            odds = winprob.Odds(sid)
             for r in find(sid):
-                odds = winprob.Odds(sid)
                 if r["map"] != name:
                     continue
                 key = f'{r["game"][:8]}_{r["n"]}'
@@ -386,6 +386,8 @@ def team(tid):
     bad = [r for r in rows if r[2]]
     (ingest.ROOT / "public" / "data" / "rounds" / "index.json").write_text(json.dumps(sorted(r[0] for r in rows if not r[2])), encoding="utf-8")
     print("rounds", len(rows) - len(bad), "failed", len(bad), bad[:5], "track steps", sum(r[3] for r in rows), "through walls", sum(r[4] for r in rows))
+    if bad:
+        raise RuntimeError(f"{len(bad)} replay exports failed")
     for m in jobs:
         print(m, "rounds", sum(r[1] == m for r in rows), "through walls", sum(r[4] for r in rows if r[1] == m))
 
@@ -434,8 +436,8 @@ def rank(team, only=None):
     odds, elo, best, worst = None, strengths(), [], 0.0
     sids = sorted({g["series_id"] for g in ingest.valid_games().values() if team in (g["team1_id"], g["team2_id"]) and (only is None or g["map"] == only)})
     for sid in sids:
+        odds = winprob.Odds(sid)
         for r in find(sid):
-            odds = winprob.Odds(sid)
             d = elo[sid][r["att"]] - elo[sid][r["def"]]
             p0, ev, swing, clock, y, mine = analyse(r, odds, d)
             worst = max(worst, abs(p0 + clock + mine / 2 - y))

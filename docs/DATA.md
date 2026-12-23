@@ -35,3 +35,22 @@ Replay players carry name, team, agent, role, loadout (credits), armor, items, o
 
 Each metric gives value, low and high (95% match-clustered interval). Accuracy uses attack probability >= 0.5. Brier is mean squared probability error. Season scoring holds entire matches out across five folds, weighting states equally within each round. New uploads outside the season use the shipped model. Demo metrics evaluate only initial scripted odds. Real results and before/after comparisons are **not measured** here.
 The site reader estimates which area **conditional on a plant**. Rounds without plants have no target, no site prediction and no readable_20 result. It cannot predict whether a plant will occur.
+
+## Repeated utility
+| File | Fields | Example |
+| --- | --- | --- |
+| utility.json | demo groups | groups = [] |
+
+Each group gives team, map, side, agent, ability, origin (10 m feed cell centre), start (10 s window), rounds, matches, won, odds, gain {value,low,high}. First cast per round per group only. Minimum 10 rounds across 3 matches. Gain is win rate minus pre-cast chance with a match-clustered 95% interval. This is descriptive. The origin says nothing about landing position.
+
+## Operator
+| File | Fields | Example |
+| --- | --- | --- |
+| operator.json | demo groups purchases misses | purchases = null |
+
+Group keys are team, player (null for whole team), map, side, score (all, tied, ahead, behind before the round). rates include equipped at freeze end, firstFightWon (first kill or death involving a starting holder), died, traded within five seconds and wonAfterDeath. holds gives 10 m origin cells at the latest sample from 8 to 10 seconds. Rates include yes, n, matches, value, low and high. Minimum 10 observations across 3 matches. Missing or null means unmeasured. Inventory cannot distinguish a purchase from a carried or dropped gun. There are no verified misses in the parsed feed. A holder can switch weapons.
+
+## Local build
+Install requirements-dev.txt and run python pipeline/build.py. Without STL_DATA_DIR this builds the fictional demo. For licensed processing set STL_DATA_DIR to the existing feed root and SWING_OUTPUT_DIR to an unsynced local output folder outside the checkout. Keep both outside OneDrive. Use the same environment for intake. The 13 stages resume using .derived/build.json. Use --team to select the replay team. Keep licensed output private and separate from demo hosting.
+
+Demo reports, replays, coach and headline include home (preferred team ID, e.g. "79"). Demo ability paths include both endpoints. Run python pipeline/benchmark.py for a synthetic 20-round intake comparison. It checks that serial and worker-pool reports agree. This excludes model training, 3D reconstruction, HTTP and browser rendering.

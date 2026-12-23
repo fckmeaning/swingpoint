@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
+import profiles
 import decisions
 import tactics
 import ingest
@@ -66,10 +67,11 @@ def one(job):
     sid, elo = job
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
-        return []
+        return [], [], []
     _odds = winprob.Odds(sid)
     with threadpool_limits(1):
-        return rows_of(sid, elo, pickle.loads(path.read_bytes()), _odds)
+        rounds = pickle.loads(path.read_bytes())
+        return rows_of(sid, elo, rounds, _odds), [x for r in rounds for x in profiles.casts(r,_odds,elo)], list(profiles.operator_rounds(rounds))
 
 
 def rows_of(sid, elo, rounds, odds, observe=decisions.everything):
@@ -97,7 +99,13 @@ def build():
     ev = decisions.events()
     top = [s for s in order if ev.get(s, "").startswith(("VCT", "VALORANT Masters"))]
     with ProcessPoolExecutor(8) as pool:
-        rounds = [r for part in pool.map(one, [(s, elo[s]) for s in top], chunksize=2) for r in part]
+        rounds, uses, ops = [], [], []
+        for part, casts, equipment in pool.map(one, [(s, elo[s]) for s in top], chunksize=2):
+            rounds.extend(part)
+            uses.extend(casts)
+            ops.extend(equipment)
+    profiles.write_operators(OUT.parent,ops)
+    profiles.write(OUT.parent,uses)
     games = ingest.valid_games()
     names, teams = {}, {}
     for r in rounds:
@@ -182,7 +190,7 @@ def headline(D, destination=None):
         m,se = mean(won-odds,sid)
         half = (1.96+2.4/(c-2))*se
         p = erfc(abs(m)*1.96/(half*sqrt(2))) if half else 1.
-        result = dict(team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
+        result = dict(home=team,team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
                       won=float(won.mean()),odds=float(odds.mean()),gain=float(m),half=float(half))
         tests[team].append((p,habit,result))
     eligible = []

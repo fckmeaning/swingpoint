@@ -6,6 +6,7 @@ Usage: python intake.py serve | run FILE [ABILITY_FILE]
 import json
 import re
 import secrets
+import shutil
 import sys
 import threading
 import time
@@ -34,12 +35,54 @@ class Refused(Exception):
     """Something about the file that the person can act on."""
 
 
+TTL = 3600
+ACTIVE = set()
+UPLOAD = threading.Lock()
+
+
+def cleanup():
+    cutoff = time.time()-TTL
+    with LOCK:
+        for job,state in list(JOBS.items()):
+            if state.get("finished",float("inf")) < cutoff:
+                del JOBS[job]
+        if not BOX.exists():
+            return
+        for path in BOX.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{16}\.(part|jsonl\.zst)",path.name) or path.name[:16] in ACTIVE:
+                continue
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError:
+                continue  # retry next sweep
+
+
+class Server(ThreadingHTTPServer):
+    sweep = 0
+    def service_actions(self):
+        super().service_actions()
+        if time.monotonic() >= self.sweep:
+            cleanup()
+            self.sweep = time.monotonic()+60
+
+
 def store(stream, size):
+    # Serialize disk reservations without blocking status polling.
+    with UPLOAD:
+        return _store(stream,size)
+
+
+def _store(stream, size):
     """Saves an upload as a compressed file and says what it is."""
     if not 0 < size <= MAX_FILE:
         raise Refused("The file is empty or larger than 400 MB.")
     BOX.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(BOX).free < (512 << 20) + 3*size:
+        raise Refused("Not enough disk space. Free some space and try again.")
     name = secrets.token_hex(8)
+    with LOCK:
+        ACTIVE.add(name)
     raw, path = BOX / f"{name}.part", BOX / f"{name}.jsonl.zst"
     try:
         with open(raw, "wb") as f:
@@ -62,7 +105,12 @@ def store(stream, size):
         else:
             raise Refused("This is not a GRID match file (.jsonl or .jsonl.zst).")
         return name, kind(path)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
     finally:
+        with LOCK:
+            ACTIVE.discard(name)
         raw.unlink(missing_ok=True)
 
 
@@ -200,7 +248,7 @@ def peers():
     return n
 
 
-def analyse(path, extra=None, say=lambda *a: None):
+def analyse(path, extra=None, say=lambda *a: None, *, force_pool=False):
     say("Reading the match file", 0.05)
     sid, games = describe(path)
     if not re.fullmatch(r"[\w-]{1,40}", sid):
@@ -215,12 +263,18 @@ def analyse(path, extra=None, say=lambda *a: None):
     for r in rounds:
         by[r["game"]].append(r)
     work = [(sid, elo, games, v[i:i + 6]) for v in by.values() for i in range(0, len(v), 6)]
-    done, parts = 0, []
-    with ProcessPoolExecutor(min(6, len(work))) as pool:
-        for f in as_completed([pool.submit(chunk, w) for w in work]):
-            parts += f.result()
-            done += 1
-            say(f"Rebuilding rounds in 3D, {len(parts)} of {len(rounds)}", 0.2 + 0.7 * done / len(work))
+    parts = []
+    # Avoid spawning and loading several copies of the model for a small 2D review.
+    small = not force_pool and len(rounds)<=30 and not any((ingest.ROOT / ".derived" / f"{r['map']}.solid.npy").exists() for r in rounds)
+    if small:
+        for w in work:
+            parts.extend(chunk(w))
+            say(f"Scoring rounds, {len(parts)} of {len(rounds)}", .2+.7*len(parts)/len(rounds))
+    else:
+        with ProcessPoolExecutor(min(6, len(work))) as pool:
+            for f in as_completed([pool.submit(chunk, w) for w in work]):
+                parts += f.result()
+                say(f"Rebuilding rounds in 3D, {len(parts)} of {len(rounds)}", 0.2 + 0.7 * len(parts)/len(rounds))
     say("Writing the review", 0.95)
     (DATA / "rounds").mkdir(parents=True, exist_ok=True)
     MATCHES.mkdir(parents=True, exist_ok=True)
@@ -269,7 +323,15 @@ def merge(path, f):
 def start(feed, extra):
     path = lambda n: BOX / f"{n}.jsonl.zst"
     job = secrets.token_hex(8)
-    state = JOBS[job] = {"step": "Waiting", "share": 0.0, "match": None, "error": None, "began": time.time()}
+    ids = [feed] + ([extra] if extra is not None else [])
+    with LOCK:
+        if any("finished" not in j for j in JOBS.values()):
+            raise Refused("Another match is being analysed. Wait for it to finish.")
+        if feed == extra or not all(isinstance(n,str) and re.fullmatch(r"[0-9a-f]{16}",n)
+                                              and n not in ACTIVE and path(n).is_file() for n in ids):
+            raise Refused("The file is no longer here. Add it again.")
+        ACTIVE.update(ids)
+        state = JOBS[job] = {"step": "Waiting", "share": 0.0, "match": None, "error": None, "began": time.time()}
 
     def run():
         try:
@@ -282,11 +344,22 @@ def start(feed, extra):
             state["error"] = f"The analysis stopped on an unexpected problem ({type(e).__name__})."
         finally:
             state["took"] = round(time.time() - state["began"], 1)
-            for n in (feed, extra):
-                if n:
-                    path(n).unlink(missing_ok=True)
+            with LOCK:
+                ACTIVE.difference_update(ids)
+                state["finished"] = time.time()
+                for n in ids:
+                    try:
+                        path(n).unlink(missing_ok=True)
+                    except OSError:
+                        pass  # retry during sweep
 
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        with LOCK:
+            ACTIVE.difference_update(ids)
+            del JOBS[job]
+        raise
     return job
 
 
@@ -317,8 +390,11 @@ class Api(BaseHTTPRequestHandler):
         if not self.own():
             return self.send(403, {"error": "Not allowed."})
         m = re.fullmatch(r"/api/job/([0-9a-f]{16})", urlparse(self.path).path)
-        if m and m[1] in JOBS:
-            return self.send(200, JOBS[m[1]])
+        if m:
+            with LOCK:
+                status = JOBS.get(m[1],{}).copy()
+            if status:
+                return self.send(200,status)
         if self.path == "/api/ready":
             return self.send(200, {"ok": True})
         self.send(404, {"error": "Not found."})
@@ -334,10 +410,6 @@ class Api(BaseHTTPRequestHandler):
             if self.path == "/api/run" and 0 < size < 1000:
                 q = json.loads(self.rfile.read(size))
                 ids = [q.get("feed"), q.get("extra")]
-                if not all(x is None or re.fullmatch(r"[0-9a-f]{16}", str(x)) and (BOX / f"{x}.jsonl.zst").exists() for x in ids) or not ids[0]:
-                    raise Refused("The file is no longer here. Add it again.")
-                if any(not j["match"] and not j["error"] for j in JOBS.values()):
-                    raise Refused("Another match is being analysed. Wait for it to finish.")
                 return self.send(200, {"job": start(*ids)})
         except Refused as e:
             return self.send(422, {"error": str(e)})
@@ -348,7 +420,7 @@ class Api(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if sys.argv[1] == "serve":
-        ThreadingHTTPServer(("127.0.0.1", PORT), Api).serve_forever()
+        Server(("127.0.0.1", PORT), Api).serve_forever()
     else:
         from pathlib import Path
         t = time.time()
