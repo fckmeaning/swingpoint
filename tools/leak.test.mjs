@@ -1,0 +1,21 @@
+// The leak guard against copies of made-up "real" data, each hidden in a different way: node --test tools/leak.test.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { inBuild, inDemo, inGit } from './leak.mjs'
+
+const season = { teams: { 1: 'Real Team' }, rounds: [{ sid: 'abc123', map: 'ascent', curve: [[0, .5]] }] }, demo = { teams: { 1: 'Demo Ember' }, rounds: [{ sid: 'demo0000', map: 'relay' }] }
+function place(t, given) {
+  const root = mkdtempSync(join(tmpdir(), 'leak-')); t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const [p, x] of Object.entries({ 'demo/coach.json': demo, 'dist/data/coach.json': demo, 'dist/index.html': '<!doctype html>', 'dist/assets/a-1.js': 'export const curve=x=>x.sid', ...given })) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), typeof x === 'string' ? x : JSON.stringify(x)) }
+  return root
+}
+test('a clean demo passes', t => { const r = place(t, {}); assert.deepEqual([inBuild(r), inDemo(r)], [[], []]) })
+for (const p of ['dist/backup/m1.json', 'dist/backup/coach-old.json', 'dist/season.json.gz', 'dist/data/extra.json']) test(`build: ${p}`, t => assert.deepEqual(inBuild(place(t, { [p]: season })), [p]))
+for (const [how, text] of [['as JSON text', `const a=JSON.parse('${JSON.stringify(season)}')`], ['as an object', 'const a={rounds:[{sid:"abc123",map:"ascent"}]}']]) test(`build: imported into a script ${how}`, t => assert.deepEqual(inBuild(place(t, { 'dist/assets/b-1.js': text })), ['dist/assets/b-1.js']))
+test('demo: rewritten season, without the original at hand', t => assert.deepEqual(inDemo(place(t, { 'demo/coach.json': JSON.stringify(season, null, 2) })), ['demo/coach.json']))
+test('demo: real map files', t => assert.deepEqual(inDemo(place(t, { 'demo/ascent.mesh.bin': 'x', 'demo/utility.json': { groups: [{ map: 'bind' }] } })).sort(), ['demo/ascent.mesh.bin', 'demo/utility.json']))
+test('git: a season under another name', t => { const r = place(t, { 'notes/season.json': season, 'package.json': { name: 'x' } }); execFileSync('git', ['init', '-q'], { cwd: r }); execFileSync('git', ['add', '-A', '-f', 'notes', 'package.json', 'demo'], { cwd: r }); assert.deepEqual(inGit(r), ['notes/season.json']) })

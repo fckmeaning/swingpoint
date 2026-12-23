@@ -3,12 +3,12 @@ import '@fontsource-variable/overpass'
 import './coach.css'
 import './brief.css'
 import './demo.css'
-import { drill, HABIT, OPERATOR, RESULT } from './advice.js'
+import { counted, drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
-import { findings, gather } from './stats.js'
+import { findings, gather, tidy } from './stats.js'
 import { $, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
 
-const sheet = $('#sheet'), [D, open, utility, operator] = await Promise.all([json('/data/coach.json'), json('/data/rounds/index.json', []), json('/data/utility.json'), json('/data/operator.json')])
+const sheet = $('#sheet'), [D, open, utility, operator] = await Promise.all([json('/data/coach.json').then(D => D?.rounds && tidy(D)), json('/data/rounds/index.json', []), json('/data/utility.json'), json('/data/operator.json')])
 if (!D) {
   $('#pick').hidden = true
   sheet.replaceChildren(el('h2', '', 'No match data yet'), el('p', '', DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'))
@@ -55,17 +55,16 @@ function point(x) {
   const li = el('li'), map = x.what.startsWith('map:'), strong = x.m > 0, where = x.wide ? ' on all maps' : ''
   const [say] = x.kind === 'habit' ? HABIT[x.what] : RESULT[map ? 'map' : x.what]
   const h = el('h3'); h.append(link(x.kind === 'habit' ? `On ${side(x.s)}, they ${x.rate ? `${say} ${strong ? '' : 'only '}${pct(x.rate)} of the time` : say.startsWith('are ') ? `are never ${say.slice(4)}` : `never ${say}`}${where}` : `${strong ? 'Strong' : 'Weak'} in ${say}${['after_plant', 'retake'].includes(x.what) ? '' : `, on ${side(x.s)}`}${where}`, `/coach.html#team=${F.team}${x.wide ? '' : `&map=${F.map}`}&focus=${encodeURIComponent(x.key)}`))
-  const fact = el('p', '', x.kind === 'habit' ? `Other teams: ${pct(x.peers)} of the time.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`)
+  const fact = el('p', '', x.kind === 'habit' ? `Counted in ${x.n} ${counted(x.what, x.s)}. Other teams: ${pct(x.peers)}.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`)
   const todo = el('p', 'drill'); todo.append(el('b', '', 'Practise: '), drill(x.what, x.m))
   const ev = el('p', 'ev'); ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, not proven'), `${x.n} rounds, ${x.c} matches, 95% range ${signed(x.m - x.half)} to ${signed(x.m + x.half)}`)
   const see = proof(x); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. Typical rounds: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
   return add(li, h, fact, todo, ev)
 }
 function points(F) {
-  const use = (f, wide) => { const found = findings(gather(D, f)); return { tried: found.tried, list: found.list.filter(x => x.kind === 'habit' ? HABIT[x.what] : RESULT[x.what.split(':')[0]]).map(x => ({ ...x, wide })) } }
-  const here = use({ team: F.team, map: F.map }), all = mapsOf(F.team).length > 1 ? use({ team: F.team }, true) : { tried: 0, list: [] }
-  const extra = all.list.filter(x => x.solid && !x.what.startsWith('map:') && !here.list.some(y => y.key === x.key))
-  const tried = here.tried + all.tried, solid = here.list.filter(x => x.solid), top = [...solid, ...extra, ...here.list.filter(x => !x.solid)].filter((x, i, all) => !x.what.startsWith('dry_') || i === all.findIndex(y => y.what.startsWith('dry_'))).slice(0, 3) // one point about abilities in first fights is enough
+  // this map and all maps are judged as one set, so "solid" allows for everything that could have been printed here
+  const { tried, list } = findings(gather(D, { team: F.team, map: F.map }), mapsOf(F.team).length > 1 ? gather(D, { team: F.team }) : null)
+  const top = list.sort((a, b) => b.solid - a.solid || !!a.wide - !!b.wide).filter((x, i, all) => !x.what.startsWith('dry_') || i === all.findIndex(y => y.what.startsWith('dry_'))).slice(0, 3) // one point about abilities in first fights is enough
   const box = el('section', 'points'), sure = top.filter(x => x.solid).length
   box.append(el('h2', '', top.length ? (sure ? 'Plan for this' : 'Nothing solid yet, only leads') : 'Nothing stands out from chance'))
   if (!sure) box.append(el('p', 'aside', top.length ? `None of the ${tried} things checked passes the test for chance. Look at the rounds before you change a plan.` : `${tried ? `None of the ${tried} things checked differs clearly from chance` : 'There are too few rounds to test anything'}. Play your own game, and use the positions below as a picture of what they did.`))

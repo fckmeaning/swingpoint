@@ -6,14 +6,14 @@ import './demo.css'
 import { DEMO, homeTeam, setHome } from './home.js'
 import { tabs } from './tabs.js'
 import { NAME, name } from './words.js'
-import { drill } from './advice.js'
-import { findings, gather } from './stats.js'
+import { counted, drill } from './advice.js'
+import { findings, gather, tidy } from './stats.js'
 import { drawOperator } from './operator.js'
 import { choose, chosen, drawUtility } from './utility.js'
 import { $, day, el, json, keepFocus, keepPlace, nice, pct, side, signed as points, svg } from './util.js'
 
 const signed = (x, d = 1) => points(x, d)
-const D = await fetch('/data/coach.json').then(r => r.json()).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
+const D = await fetch('/data/coach.json').then(r => r.json()).then(tidy).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
 const have = new Set(await json('/data/rounds/index.json', []))
 const played = {}; for (const r of D.rounds) for (const t of [r.att, r.def]) played[t] = (played[t] || 0) + 1
 const US = homeTeam(Object.keys(D.teams), D.home) ?? Object.keys(played).sort((a, b) => played[b] - played[a])[0]
@@ -56,7 +56,7 @@ function drawFilters() {
 // ---------- findings ----------
 function card(x) {
   const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)), T = teamName(F.team); b.type = 'button'; b.dataset.key = x.key
-  big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${side(x.s)} rounds, other teams ${pct(x.peers)}`))
+  big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${counted(x.what, x.s)}, other teams ${pct(x.peers)}`))
   const h = el('h3', '', `${name(x.what)}, ${side(x.s)}`), p = el('p'), ev = el('p', 'ev')
   if (x.kind === 'result') p.textContent = `${T} win ${pct(x.won)} where the odds say ${pct(x.odds)}. ${F.team === US ? (CHECK[x.what] ?? ['Weigh this in the veto and review the opening plan.', 'Weigh this in the veto: a side to look for.'])[x.m > 0 ? 1 : 0] : drill(x.what, x.m) ?? ''}`
   else { const more = x.m > 0 ? 'more' : 'less', e = x.price

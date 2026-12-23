@@ -7,8 +7,13 @@ export function mean(v, cluster) { // whole matches stay together: rounds of one
   return { m, n, c, se, ...range(m, se, c) }
 }
 // Half the 95% range, and how often chance alone would give a value this far from zero.
-const range = (m, se, c) => ({ half: crit(c) * se, p: se > 0 ? 2 * (1 - cdf(Math.abs(m / se) * 1.96 / crit(c))) : 1 })
-const cdf = z => { const t = 1 / (1 + .2316419 * z), d = .3989423 * Math.exp(-z * z / 2); return 1 - d * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))) }
+const range = (m, se, c) => ({ half: crit(c) * se, p: se > 0 && c > 1 ? tail(Math.abs(m / se), c - 1) : 1 })
+// Both tails of Student's t for a whole number of degrees of freedom. The normal curve calls rare values too often with few matches.
+export function tail(t, df) {
+  const a = Math.atan(t / Math.sqrt(df)), c = Math.cos(a), odd = df % 2; let term = odd ? c : 1, sum = df === 1 ? 0 : term
+  for (let k = odd ? 3 : 2; k < df; k += 2) sum += term *= (k - 1) / k * c * c
+  return Math.max(0, 1 - (odd ? 2 / Math.PI * (a + Math.sin(a) * sum) : Math.sin(a) * sum))
+}
 const inScope = (F, r, s) => (!F.map || r.map === F.map) && (!F.side || s === F.side) && (!F.patch || r.patch === F.patch)
 
 // F: { team, map, side, foe, agent, player, patch }. Empty means any.
@@ -37,13 +42,26 @@ export function gather(D, F) {
   return { rounds, kills, results, habits }
 }
 
-// Which results stand out from chance, allowing for how many were checked.
-export function findings(G) {
-  const tests = [...G.results.map(x => ({ ...x, kind: 'result' })), ...G.habits.map(x => ({ ...x, kind: 'habit' }))].filter(x => x.n >= 25 && x.c >= 6).sort((a, b) => a.p - b.p)
+// Which results stand out from chance, allowing for how many were checked. Everything a page may show is judged together:
+// wide is a second, broader look (the brief adds all maps to one map), and its results carry wide: true.
+export function findings(G, wide) {
+  const all = (X, more) => [...X.results.map(x => ({ ...x, ...more, kind: 'result' })), ...X.habits.map(x => ({ ...x, ...more, kind: 'habit' }))]
+  const tests = [...all(G), ...wide ? all(wide, { wide: true }).filter(x => !x.what.startsWith('map:')) : []].filter(x => x.n >= 25 && x.c >= 6).sort((a, b) => a.p - b.p)
   let last = -1; tests.forEach((x, i) => { if (x.p <= .1 * (i + 1) / tests.length) last = i }) // at most about one in ten of these is luck
   tests.forEach((x, i) => { x.solid = i <= last })
   // a solid result first, then a habit with a proven price, then the rest; weak leads only to fill the list
-  const score = x => (x.solid ? 4 : 0) + (x.kind === 'result' ? 1 : 0) + (x.kind === 'habit' && x.price?.confirmed ? 2 : 0) - x.p
-  const keep = tests.filter(x => x.solid || x.p < .05), twin = { spread_25: 'grouped_25' } // two ways to say one thing: show one
-  return { tried: tests.length, list: keep.filter(x => !keep.some(y => y.what === twin[x.what])).sort((a, b) => score(b) - score(a)).slice(0, 7), weak: tests.filter(x => x.kind === 'result' && x.m < 0 && !x.solid && x.p >= .05 && x.p < .35).sort((a, b) => a.m - b.m).slice(0, 2) }
+  const score = x => (x.solid ? 4 : 0) + (x.kind === 'result' ? 1 : 0) + (x.kind === 'habit' && x.price?.confirmed ? 2 : 0) - x.p - (x.wide ? .5 : 0)
+  const same = x => (x.what === 'spread_25' ? 'grouped_25' : x.what) + x.s, seen = new Set() // one thing said two ways, or seen on one map and on all: the stronger one is shown
+  const list = tests.filter(x => x.solid || x.p < .05 && !x.wide).sort((a, b) => b.solid - a.solid || !!a.wide - !!b.wide || a.p - b.p).filter(x => !seen.has(same(x)) && seen.add(same(x)))
+  return { tried: tests.length, list: list.sort((a, b) => score(b) - score(a)).slice(0, 7), weak: tests.filter(x => x.kind === 'result' && x.m < 0 && !x.solid && x.p >= .05 && x.p < .35).sort((a, b) => a.m - b.m).slice(0, 2) }
+}
+
+// Fills what an older or partial season file may leave out, so that a gap costs a detail and not the page.
+export function tidy(D) {
+  D.price ??= []; D.maps ??= {}; D.players ??= {}
+  for (const r of D.rounds) {
+    r.seen ??= {}; r.rows ??= []; r.kills ??= []; r.agents ??= {}; r.att = String(r.att); r.def = String(r.def)
+    for (const p of [...Object.keys(r.agents), ...r.kills.flatMap(k => [k[1], k[2]])]) if (p != null) D.players[p] ??= ['Unknown', null]
+  }
+  return D
 }
