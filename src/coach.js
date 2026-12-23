@@ -3,10 +3,12 @@
 import '@fontsource-variable/overpass'
 import './coach.css'
 import './demo.css'
-import { DEMO, homeTeam } from './home.js'
+import { DEMO, homeTeam, setHome } from './home.js'
 import { tabs } from './tabs.js'
 import { NAME, name } from './words.js'
 import { findings, gather } from './stats.js'
+import { drawOperator } from './operator.js'
+import { drawUtility } from './utility.js'
 import { $, el, json, nice, pct, side, signed as points, svg } from './util.js'
 
 const signed = (x, d = 1) => points(x, d)
@@ -27,7 +29,7 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || '', all = false; delete F.focus
+let focus = F.focus || '', all = false, tab = F.tab || ''; delete F.focus; delete F.tab
 let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
@@ -92,11 +94,37 @@ function drawMap(G, sel) {
     for (const d of dots) { g.beginPath(); g.arc(d.u * w, d.v * h, dots.length > 250 ? 1.8 : 4, 0, 7); g.fillStyle = hex; g.globalAlpha = dots.length > 250 ? .75 : 1; g.fill(); if (dots.length <= 250) { g.strokeStyle = '#182123'; g.lineWidth = 1.5; g.stroke() } } g.globalAlpha = 1
     g.font = '700 14px "Overpass Variable"'; g.textAlign = 'center'; M.sites.forEach(([x, y], i) => { const u = (.5 + (y - M.cy) / M.size[0]) * w, v = (.5 - (x - M.cx) / M.size[1]) * h; g.strokeStyle = '#f1ead9'; g.lineWidth = 1.5; g.strokeRect(u - 11, v - 11, 22, 22); g.fillStyle = '#182123cc'; g.fillRect(u - 11, v - 11, 22, 22); g.fillStyle = '#f1ead9'; g.fillText(i + 1, u, v + 4.5) }) }
   paint.map = 1; repaint = paint; img.complete ? paint() : img.onload = paint
-  const tip = $('#tip'), near = e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let m = null, q = 18 ** 2; for (const d of dots) { const z = (d.u * b.width - x) ** 2 + (d.v * b.height - y) ** 2; if (z < q) { q = z; m = d } } return [m, x, y, b.width] }
-  cv.onmousemove = e => { const [d, x, y, w] = near(e); tip.hidden = !d; cv.style.cursor = d && have.has(d.r.id) ? 'pointer' : 'default'; if (!d) return
-    tip.replaceChildren(el('b', '', d.text), el('br'), `${vs(d.r, d.s)}, round ${d.r.n}, ${Math.floor(d.t)} s`); tip.style.left = Math.min(x + 14, w - tip.offsetWidth - 4) + 'px'; tip.style.top = Math.max(0, y - 52) + 'px' }
-  cv.onmouseleave = () => { tip.hidden = true }; cv.onclick = e => { const [d] = near(e); if (d && have.has(d.r.id)) location.href = link(d.r, d.t) }
-  $('#focus').textContent = `${dots.length} places from ${new Set(dots.map(d => d.r.id)).size} rounds${dots.length && [...dots].some(d => have.has(d.r.id)) ? '. Click one to open its round in 3D.' : '.'} Numbers mark plant areas.${layer === 'plants' ? ' ' + siteShare(G, M) : ''}`
+  reach(cv)
+  $('#focus').textContent = `${dots.length.toLocaleString('en')} places from ${new Set(dots.map(d => d.r.id)).size} rounds.${dots.some(d => have.has(d.r.id)) ? matchMedia('(pointer:coarse)').matches ? ' Tap one to see it and open its round in 3D.' : ' Click one, or use the arrow keys and Enter, to open its round in 3D.' : ''} Numbers mark plant areas.${layer === 'plants' ? ' ' + siteShare(G, M) : ''}`
+}
+// Reaching a point by mouse, touch or keyboard. Points on the same spot are one stop, rounds with a replay first.
+function reach(cv) {
+  const tip = $('#tip'), ring = $('#ring'), live = $('#said'), at = new Map(); let cur = null, n = 0, touch = false
+  for (const d of dots) { const k = Math.round(d.u * 250) + ',' + Math.round(d.v * 250), s = at.get(k); s ? s.list.push(d) : at.set(k, { u: d.u, v: d.v, list: [d] }) }
+  const stops = [...at.values()]; for (const s of stops) s.list.sort((a, b) => have.has(b.r.id) - have.has(a.r.id))
+  const hide = () => { tip.hidden = ring.hidden = true; cur = null }, open = d => { if (d && have.has(d.r.id)) location.href = link(d.r, d.t) }
+  const near = (e, reach) => { const b = cv.getBoundingClientRect(); let m = null, q = reach ** 2; for (const s of stops) { const z = (s.u * b.width - e.clientX + b.left) ** 2 + (s.v * b.height - e.clientY + b.top) ** 2; if (z < q) { q = z; m = s } } return m }
+  const show = (s, i, how) => { if (s === cur && i === n && !tip.hidden) return; cur = s; n = i; const d = s.list[i], w = cv.clientWidth, h = cv.clientHeight, ok = have.has(d.r.id), where = `${vs(d.r, d.s)}, round ${d.r.n}, ${Math.floor(d.t)} s`, more = s.list.length > 1 ? `${i + 1} of ${s.list.length} at this spot${how === 'key' ? ', Page Down for the next' : ''}` : ''
+    tip.replaceChildren(el('b', '', d.text), el('span', '', where)); if (more) tip.append(el('span', '', more))
+    if (how === 'touch' && ok) { const a = el('a', 'btn', 'Open round in 3D'); a.href = link(d.r, d.t); tip.append(a) } else tip.append(el('span', 'do', ok ? how === 'key' ? 'Enter opens it in 3D' : 'Click to open it in 3D' : 'No 3D replay yet'))
+    tip.classList.toggle('held', how === 'touch'); tip.hidden = ring.hidden = false; ring.style.left = s.u * 100 + '%'; ring.style.top = s.v * 100 + '%'
+    const x = s.u * w, y = s.v * h, tw = tip.offsetWidth, th = tip.offsetHeight; tip.style.left = Math.max(4, Math.min(x + 16, w - tw - 4)) + 'px'; tip.style.top = (y - th - 14 >= 0 ? y - th - 14 : y + 16) + 'px'
+    if (how === 'key') live.textContent = `${d.text}. ${where}. ${more ? more + '. ' : ''}${ok ? 'Enter opens it in 3D.' : 'No 3D replay yet.'}` }
+  hide(); live.textContent = ''; cv.tabIndex = stops.length ? 0 : -1
+  cv.setAttribute('aria-label', `${LAYERS[layer][0]} on ${nice(shown)}, ${stops.length} spots. Arrow keys move to the next spot, with Shift further. Page Up and Page Down go through rounds at one spot. Enter opens the round in 3D.`)
+  cv.onpointerdown = e => { touch = e.pointerType !== 'mouse' }
+  cv.onpointermove = e => { if (e.pointerType !== 'mouse') return; const s = near(e, 18); cv.style.cursor = s && have.has(s.list[0].r.id) ? 'pointer' : 'default'; s ? show(s, s === cur ? n : 0, 'mouse') : hide() }
+  cv.onpointerleave = e => { if (e.pointerType === 'mouse') hide() }
+  cv.onclick = e => { const s = near(e, touch ? 28 : 18); if (!touch) return open(s?.list[s === cur ? n : 0]); s ? show(s, 0, 'touch') : hide() } // a finger has no hover, so the tap shows and the button opens
+  cv.onfocus = () => { if (cv.matches(':focus-visible') && stops.length) show(stops.reduce((a, b) => b.list.length > a.list.length ? b : a), 0, 'key') }
+  cv.onblur = () => { if (!touch) hide() }
+  cv.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey || !stops.length) return; touch = false; const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+    if (e.key === 'Enter') { e.preventDefault(); return open(cur?.list[n]) } if (e.key === 'Escape') return hide()
+    const turn = { PageDown: 1, PageUp: -1 }[e.key]; if (!way && !turn) return; e.preventDefault()
+    if (!cur) return show(stops[0], 0, 'key'); if (turn) return show(cur, (n + turn + cur.list.length) % cur.list.length, 'key')
+    const ratio = cv.clientHeight / cv.clientWidth, far = e.shiftKey ? .12 : 0; let best = null, q = Infinity
+    for (const s of stops) { const x = s.u - cur.u, y = (s.v - cur.v) * ratio, on = x * way[0] + y * way[1], off = Math.abs(x * way[1] + y * way[0]); if (on <= Math.max(far, .001) || off > on * 2) continue; if (on + off * 2 < q) { q = on + off * 2; best = s } }
+    if (best) show(best, 0, 'key') }
 }
 // Where a team plants, and whether an early group gives it away.
 function siteShare(G, M) {
@@ -132,26 +160,27 @@ function drawRounds(G, sel) {
   else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v).filter(x => x.won).sort((a, b) => a.p - b.p) }
   const seen = new Set(); v = v.filter(x => !seen.has(x.r.id) && seen.add(x.r.id)); const total = v.length
   $('#hr').textContent = total ? `${title}: ${Math.min(8, total)} of ${total}` : 'No such rounds in these filters'
-  $('#rounds').replaceChildren(...v.slice(0, 8).map(x => { const open = have.has(x.r.id), a = el(open ? 'a' : 'div', 'r', `${nice(x.r.map)}, round ${x.r.n}`); if (open) a.href = link(x.r, x.t); a.style.setProperty('--c', x.won ? 'var(--us)' : 'var(--lo)')
-    a.append(el('span', '', vs(x.r, x.s)), el('span', '', `${x.won ? 'Won' : 'Lost'} from ${pct(x.p)}${open ? '' : ', no 3D yet'}`)); return a }))
+  $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `from ${pct(x.p)}`)))
 }
+function roundCard(x, text) { const open = have.has(x.r.id), a = el(open ? 'a' : 'div', 'r', `${nice(x.r.map)}, round ${x.r.n}`); if (open) a.href = link(x.r, x.t); a.style.setProperty('--c', x.won ? 'var(--us)' : 'var(--lo)')
+  a.append(el('span', '', vs(x.r, x.s)), el('span', '', `${x.won ? 'Won' : 'Lost'}${text.startsWith('from') ? ' ' : ', '}${text}${open ? '' : ', no 3D yet'}`)); return a }
 
 // ---------- tables ----------
-function interval(m, half, max, plain) { // value and its range around zero
-  const s = svg('svg', { role: 'img', 'aria-label': `${signed(m)} with range ${signed(m - half)} to ${signed(m + half)}` }), x = v => 50 + Math.max(-49, Math.min(49, v / max * 50)) + '%', c = Math.abs(m) <= half ? 'var(--dim)' : plain ? 'var(--ink)' : m > 0 ? 'var(--us)' : 'var(--lo)'
-  s.append(svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 30, stroke: '#ffffff40' }), svg('line', { x1: x(m - half), x2: x(m + half), y1: 15, y2: 15, stroke: c, 'stroke-width': 2 }), svg('circle', { cx: x(m), cy: 15, r: 5, fill: c, stroke: 'var(--bg)', 'stroke-width': 2 })); return s
+function interval(m, half, max, plain, low = m - half, high = m + half) { // value and its range around zero
+  const s = svg('svg', { role: 'img', 'aria-label': `${signed(m)} with range ${signed(low)} to ${signed(high)}` }), x = v => 50 + Math.max(-49, Math.min(49, v / max * 50)) + '%', c = low <= 0 && high >= 0 ? 'var(--dim)' : plain ? 'var(--ink)' : m > 0 ? 'var(--us)' : 'var(--lo)'
+  s.append(svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 30, stroke: '#ffffff40' }), svg('line', { x1: x(low), x2: x(high), y1: 15, y2: 15, stroke: c, 'stroke-width': 2 }), svg('circle', { cx: x(m), cy: 15, r: 5, fill: c, stroke: 'var(--bg)', 'stroke-width': 2 })); return s
 }
-function table(head, rows) {
-  const t = el('table'), h = el('tr'); head.forEach(([x, c]) => { const th = el('th', c || '', x); th.scope = 'col'; h.append(th) }); const th = el('thead'), b = el('tbody'); th.append(h); t.append(th, b)
-  for (const { cells, key } of rows) { const tr = el('tr', key ? 'go' : ''); if (key) { tr.dataset.key = key; tr.onclick = () => pick(key) }
-    cells.forEach((c, i) => { const td = el('td', [head[i][1], c instanceof SVGElement ? 'ci' : ''].filter(Boolean).join(' ')); if (!i && key) { const n = el('button', 'name', c); n.type = 'button'; td.append(n) } else td.append(c); tr.append(td) }); b.append(tr) }
+function table(head, rows, kind) {
+  const t = el('table', kind), h = el('tr'); head.forEach(([x, c]) => { const th = el('th', c || '', x); th.scope = 'col'; h.append(th) }); const th = el('thead'), b = el('tbody'); th.append(h); t.append(th, b)
+  for (const { cells, key, id, go = key && (() => pick(key)), on, mute } of rows) { const tr = el('tr', [go && 'go', on && 'on', mute && 'mute'].filter(Boolean).join(' ')); if (go) tr.onclick = go; if (key) tr.dataset.key = key
+    cells.forEach((c, i) => { const td = el('td', [head[i][1], c instanceof SVGElement ? 'ci' : ''].filter(Boolean).join(' ')); if (head[i][0]) td.dataset.label = head[i][0]; if (!i && go) { const n = el('button', 'name'); n.type = 'button'; n.append(c); if (id) { n.dataset.id = id; n.setAttribute('aria-pressed', !!on) } td.append(n) } else td.append(c); tr.append(td) }); b.append(tr) }
   return t
 }
 function drawTables(G) {
   const order = Object.keys(NAME), rank = x => order.indexOf(x.what) + 1 || 99, sort = (a, b) => rank(a) - rank(b) || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0) || (a.s < b.s ? -1 : 1), label = x => F.side ? name(x.what) : `${name(x.what)}, ${side(x.s)}`
   const R = G.results.filter(x => x.n >= 10).sort(sort), H = G.habits.filter(x => x.n >= 10).sort(sort)
-  $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
-  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Others'], ['']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))))
+  $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['95% range', 'mid']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
+  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Others'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))))
   // players: duels only, so this table is not the career rating
   const P = {}, get = p => P[p] ??= { rounds: 0, k: 0, d: 0, fk: 0, fd: 0, net: 0, op: 0, opd: 0, opr: new Set(), opw: 0, traded: 0 }
   for (const { r, won } of G.rounds) { for (const p in r.agents) if (D.players[p][1] === F.team) get(p).rounds++
@@ -169,21 +198,32 @@ function pick(key) { focus = focus === key ? '' : key; layer = focus ? 'focus' :
 function select() {
   const r = G.results.find(x => x.key === focus), h = G.habits.find(x => x.key === focus) || G.opens?.find(x => x.key === focus), sel = r || (h && { ...h, habit: true }); if (!sel) { focus = ''; if (layer === 'focus') layer = 'deaths' }
   if (sel && layer === 'focus' && !sel.v.some(x => x.at)) layer = 'deaths'
-  document.querySelectorAll('.f').forEach(b => b.setAttribute('aria-pressed', b.dataset.key === focus)); document.querySelectorAll('tr.go').forEach(t => t.classList.toggle('on', t.dataset.key === focus))
+  document.querySelectorAll('.f').forEach(b => b.setAttribute('aria-pressed', b.dataset.key === focus)); document.querySelectorAll('tr[data-key]').forEach(t => t.classList.toggle('on', t.dataset.key === focus))
   drawMap(G, sel); drawRounds(G, sel); drawOpenings(G)
 }
-const save = () => history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus }).filter(([, v]) => v)))
+// The address holds the whole view, so a shared link and the way back from 3D return to it.
+function save() {
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus, tab }).filter(([, v]) => v)))
+  for (const a of document.querySelectorAll('a[href^="/?round="]')) a.href = a.getAttribute('href').replace(/&back=.*/, '&back=' + encodeURIComponent(location.hash.slice(1)))
+}
+// Two season files of their own. Undefined while loading, null when they were never built.
+const extra = { utility: undefined, operator: undefined }
+const C = { D, F, have, table, interval, roundCard, teamName, shown: () => shown, goMap: m => { F.map = m; draw() } }
+const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C) }
+for (const k in extra) json(`/data/${k}.json`, null).then(x => { extra[k] = Array.isArray(x?.groups) ? x : null; drawExtra() })
 function draw() {
   drawFilters(); G = gather(D, F); found = findings(G)
   const w = G.rounds.filter(x => x.won).length, T = teamName(F.team), m = new Set(G.rounds.map(x => x.r.sid)).size
   $('#title').textContent = F.team === US ? `${T}: review` : `${T}: scouting`; $('#hf').textContent = F.team === US ? 'What stands out' : 'How to play against them'
+  $('#ours').hidden = F.team === US; $('#ours').onclick = () => { setHome(F.team); save(); location.reload() }
   $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rounds in ${m} matches, ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
   $('#tested').textContent = `${found.tried} things checked. Solid ones pass a test that allows for checking many at once.`
   const show = all || found.list.findIndex(x => x.key === focus) > 2 ? found.list : found.list.slice(0, 3)
   $('#rest').hidden = found.list.length <= 3; $('#rest').textContent = show.length < found.list.length ? `Show ${found.list.length - 3} more` : 'Show the top three'; $('#rest').onclick = () => { all = show.length < found.list.length; if (!all && found.list.findIndex(x => x.key === focus) > 2) focus = ''; draw() }
   $('#list').replaceChildren(...found.list.length ? show.map(card) : [el('p', 'empty', `Nothing stands out from chance in ${G.rounds.length} rounds. Widen the filters, for example all maps or both sides.`)])
   if (found.weak.length && show === found.list) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
-  drawTables(G); select(); save()
+  drawTables(G); select(); $('#brief').hidden = false; $('#brief').href = '/brief.html#' + new URLSearchParams({ team: F.team, ...shown && { map: shown } }); drawExtra(); save()
 }
-draw(); if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')
+draw(); if (tab && $(`#tab-${CSS.escape(tab)}`)) openTab(tab); else if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')
+const bar = $('#evidence [role=tablist]'), kept = () => { tab = bar.querySelector('[aria-selected=true]').getAttribute('aria-controls'); save() }; bar.addEventListener('click', kept); bar.addEventListener('keydown', kept)
 window.__coach = { D, F, get G() { return G }, get found() { return found }, draw, pick }
