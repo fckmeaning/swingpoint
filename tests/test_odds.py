@@ -112,3 +112,45 @@ def test_fold_features_are_private_to_training(monkeypatch):
     monkeypatch.setattr(winprob,'tree',Probe)
     winprob.crossfit(sid,X,np.arange(len(sid))%2,np.ones(len(sid)),np.repeat('a',len(sid)))
     assert np.all(X[:,-1]==.5)
+
+
+def test_ten_match_model_roundtrip(tmp_path,monkeypatch):
+    """The first tree-eligible season has just one validation match."""
+    import pickle
+    from threadpoolctl import threadpool_limits
+
+    ing = winprob.ingest
+    monkeypatch.setattr(ing,'ROOT',tmp_path)
+    monkeypatch.setattr(ing,'OUT',tmp_path/'series')
+    monkeypatch.setattr(ing,'DATA',tmp_path/'input')
+    monkeypatch.setattr(winprob,'MODEL',tmp_path/'model.pkl')
+    monkeypatch.setattr(winprob,'REPORT',tmp_path/'report.json')
+    ing.OUT.mkdir()
+    meta = ing.DATA/'meta'
+    meta.mkdir(parents=True)
+    header = 'game_id,series_id,title,session_valid,started_at,team1_id,team2_id,team1_score,team2_score'
+    games = [header]
+    for i in range(10):
+        games.append(f'g{i},s{i},val,true,2026-01-{i+1:02d},79,80,13,9')
+        rows = []
+        for n in range(22):
+            att = '79' if n<12 else '80'
+            won = (n%2==0 or n in (19,21))==(att=='79')
+            start = dict(t=0,att=5,att_hp=500,def_hp=500,att_load=20000 if won else 5000,
+                         def_load=10000,plant=None,**{'def':5})
+            rows.append(dict(start=start,events=[],win={'t':20},att=att,att_won=won,
+                             map='relay',**{'def':'80' if att=='79' else '79'}))
+        (ing.OUT/f's{i}.v{ing.VERSION}.pkl').write_bytes(pickle.dumps(rows))
+    (meta/'games.csv').write_text('\n'.join(games))
+    winprob.saved.cache_clear()
+    try:
+        with threadpool_limits(1):
+            winprob.main()
+            assert json.loads(winprob.REPORT.read_bytes())['calibrated'] is False
+            result = json.loads((tmp_path/'public/data/accuracy.json').read_bytes())
+            assert result['matches']==10 and result['rounds']==220
+            assert result['model']=='out-of-fold trees'
+            low,high = winprob.Odds('s0').many([dict(start,att_load=x) for x in (5000,20000)])
+            assert low < high
+    finally:
+        winprob.saved.cache_clear()

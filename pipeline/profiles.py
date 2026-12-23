@@ -54,6 +54,7 @@ def utility(rows):
 def write(root, rows, demo=False):
     result = dict(demo=demo,groups=list(utility(rows)))
     (root/'utility.json').write_bytes(json.dumps(result,separators=(',',':')).encode())
+    return result['groups']
 
 
 def operator_rounds(rounds):
@@ -128,3 +129,4 @@ def operators(rows):
 def write_operators(root,rows,demo=False):
     data = dict(demo=demo,groups=list(operators(rows)),purchases=None,misses=None)
     (root/'operator.json').write_bytes(json.dumps(data,separators=(',',':')).encode())
+    return data['groups']

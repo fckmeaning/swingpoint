@@ -22,17 +22,22 @@ STEPS = [
     ('decisions build', '.derived/decisions.pkl'),
     ('decisions price', '.derived/decisions_report.json'),
     ('coach build', 'public/data/coach.json public/data/utility.json public/data/operator.json public/data/*.plan.png public/data/*.sites.json'),
-    ('export_round --team {team}', 'public/data/rounds/*.json')]
+    ('export_round --team {team}', 'public/data/round.json ?public/data/headline.json public/data/rounds/index.json public/data/rounds/*.json')]
 
 
 def snapshot(root, patterns):
     result = {}
     for pattern in patterns.split():
-        files = list(root.glob(pattern))
-        if not files:
+        # A significant headline is optional, but its disappearance also
+        # invalidates a previous build that did have one.
+        optional = pattern.startswith('?')
+        files = list(root.glob(pattern.removeprefix('?')))
+        if not files and not optional:
             return {}
         for p in files:
             st = p.stat()
+            if not st.st_size:
+                return {}
             result[str(p.relative_to(root))] = [st.st_size,st.st_mtime_ns]
     return result
 
@@ -78,7 +83,7 @@ def main():
     if real:
         if not (ingest.DATA/'meta/games.csv').exists():
             raise SystemExit('Missing STL_DATA_DIR/meta/games.csv')
-        if any(p.lower()=='onedrive' or p.lower().startswith('onedrive -') for p in root.resolve().parts):
+        if ingest.in_onedrive(root):
             raise SystemExit('Set SWING_OUTPUT_DIR to a local folder outside OneDrive')
         for p in sorted(ingest.DATA.rglob('*')):
             if p.is_file():

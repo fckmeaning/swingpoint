@@ -35,6 +35,15 @@ def ts(s):
     return datetime.fromisoformat(s).timestamp()
 
 
+def in_onedrive(path):
+    """Check both standard OneDrive names and custom sync roots on Windows."""
+    resolved = Path(path).resolve()
+    if any(s.casefold()=="onedrive" or s.casefold().startswith("onedrive - ") for s in resolved.parts):
+        return True
+    return any(resolved.is_relative_to(Path(os.environ[key]).resolve())
+               for key in ("OneDrive","OneDriveCommercial","OneDriveConsumer") if os.environ.get(key))
+
+
 def valid_games():
     with open(DATA / "meta" / "games.csv", encoding="utf-8") as f:
         return {r["game_id"]: r for r in csv.DictReader(f) if r["title"] == "val" and r["session_valid"].lower() == "true"}

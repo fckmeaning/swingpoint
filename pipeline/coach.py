@@ -177,7 +177,7 @@ def habit_error(se, yes, n, peers, baseline):
     return np.hypot(max(se,floor),other)
 
 
-def headline(D, destination=None):
+def headline(D, destination=None, *, home=None):
     """Match coach.js's unfiltered family of situations, maps and habits."""
     from collections import defaultdict
     from math import erfc, sqrt
@@ -198,6 +198,8 @@ def headline(D, destination=None):
             by_key[what,side][team] = rows
     tests = defaultdict(list)
     for (team,what,side), rows in groups.items():
+        if home is not None and team != home:
+            continue
         sid, maps, flag, odds, won = map(np.asarray,zip(*rows))
         c = len(set(sid))
         if len(rows)<25 or c<6:
@@ -234,6 +236,7 @@ def headline(D, destination=None):
         return
     _, out = min(eligible,key=lambda pair:(pair[0],-abs(pair[1]["gain"])))
     dest.write_bytes(json.dumps(out).encode())
+    return out
 
 
 def mean(x, cluster):

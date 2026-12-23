@@ -56,3 +56,44 @@ def test_race(tmp_path,monkeypatch):
             break
         threading.Event().wait(.01)
     assert jobs.count(None)==1 and not intake.ACTIVE
+
+
+def test_synced_upload_refused_before_writing(tmp_path, monkeypatch):
+    folder = tmp_path/'OneDrive - Demo'/'intake'
+    monkeypatch.setattr(intake,'BOX',folder)
+    with pytest.raises(intake.Refused,match='outside OneDrive'):
+        intake.store(io.BytesIO(b'{}'),2)
+    assert not folder.exists()
+    monkeypatch.setenv('OneDriveCommercial',str(tmp_path/'custom'))
+    assert intake.ingest.in_onedrive(tmp_path/'custom'/'series')
+    assert not intake.ingest.in_onedrive(tmp_path/'custom-local')
+
+
+def test_readiness_over_http(tmp_path,monkeypatch):
+    from http.client import HTTPConnection
+    import json
+    monkeypatch.setattr(intake,'DATA',tmp_path/'output')
+    monkeypatch.setattr(intake.ingest,'DATA',tmp_path/'input')
+    monkeypatch.setattr(intake.winprob,'MODEL',tmp_path/'model')
+    with intake.Server(('127.0.0.1',0),intake.Api) as server:
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        client = HTTPConnection(*server.server_address,timeout=3)
+        try:
+            client.request('GET','/api/ready')
+            response = client.getresponse()
+            assert response.status==503 and not json.loads(response.read())['ok']
+            client.request('POST','/api/file',body=b'{}',headers={'X-Intake':'1'})
+            response = client.getresponse()
+            assert response.status==422 and 'Build' in json.loads(response.read())['error']
+            assert not list(tmp_path.iterdir())
+            for path in (intake.winprob.MODEL,intake.DATA/'ratings.json',intake.ingest.DATA/'meta/games.csv'):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.touch()
+            client.close()
+            client.request('GET','/api/ready')
+            assert json.loads(client.getresponse().read())['ok']
+        finally:
+            client.close()
+            server.shutdown()
+            thread.join(timeout=3)

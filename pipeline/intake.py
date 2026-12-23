@@ -67,6 +67,19 @@ class Server(ThreadingHTTPServer):
             self.sweep = time.monotonic()+60
 
 
+def check_output(path):
+    if ingest.in_onedrive(path):
+        raise Refused("Choose a local SWING_OUTPUT_DIR outside OneDrive before analysing match files.")
+
+
+def ready():
+    check_output(BOX)
+    check_output(DATA)
+    required = [winprob.MODEL, DATA / "ratings.json", ingest.DATA / "meta" / "games.csv"]
+    if not all(path.is_file() for path in required):
+        raise Refused("Build the local season first with python pipeline/build.py --real.")
+
+
 def store(stream, size):
     # Serialize disk reservations without blocking status polling.
     with UPLOAD:
@@ -77,6 +90,7 @@ def _store(stream, size):
     """Saves an upload as a compressed file and says what it is."""
     if not 0 < size <= MAX_FILE:
         raise Refused("The file is empty or larger than 400 MB.")
+    check_output(BOX)
     BOX.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(BOX).free < (512 << 20) + 3*size:
         raise Refused("Not enough disk space. Free some space and try again.")
@@ -252,6 +266,7 @@ def peers():
 
 
 def analyse(path, extra=None, say=lambda *a: None, *, force_pool=False):
+    ready()
     say("Reading the match file", 0.05)
     sid, games = describe(path)
     if not re.fullmatch(r"[\w-]{1,40}", sid):
@@ -399,6 +414,10 @@ class Api(BaseHTTPRequestHandler):
             if status:
                 return self.send(200,status)
         if self.path == "/api/ready":
+            try:
+                ready()
+            except Refused as e:
+                return self.send(503, {"ok": False, "error": str(e)})
             return self.send(200, {"ok": True})
         self.send(404, {"error": "Not found."})
 
@@ -408,6 +427,12 @@ class Api(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length") or 0)
             if self.path == "/api/file":
+                try:
+                    ready()
+                except Refused:
+                    # The body was not read, so the connection cannot be reused.
+                    self.close_connection = True
+                    raise
                 name, what = store(self.rfile, size)
                 return self.send(200, {"file": name, "kind": what})
             if self.path == "/api/run" and 0 < size < 1000:
