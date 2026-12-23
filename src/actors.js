@@ -156,7 +156,7 @@ export class Actor {
     const T = this.track, i = Math.max(0, at(T, t)), a = T[i], b = T[Math.min(i + 1, T.length - 1)], span = b[0] - a[0]
     const f = span > 0 ? THREE.MathUtils.clamp((t - a[0]) / span, 0, 1) : 0
     this.pos.set(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f)
-    this.age = Math.max(a[4], b[4], span) * 1 // seconds of silence this position sits in
+    this.age = Math.max(a[4] ?? 0, b[4] ?? 0, span) * 1 // seconds of silence this position sits in
     this.speed = span > 0 ? Math.hypot(b[1] - a[1], b[3] - a[3]) / span : 0
     const h0 = this.heads[i], h1 = this.heads[Math.min(i + 1, T.length - 1)]
     let yaw = h0 + turn(h1 - h0) * f

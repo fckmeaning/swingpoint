@@ -1,17 +1,30 @@
-// Screenshots of the replay: node scripts/shots.mjs t1,t2,... [mode] [--mobile | --size=1280x640] [--out=name]
-import { chromium } from 'playwright-core'
-const opt = k => process.argv.find(a => a.startsWith(`--${k}=`))?.split('=')[1]
-const times = (process.argv[2] || '5').split(','), mode = process.argv[3]?.startsWith('--') ? 'director' : process.argv[3] || 'director', mobile = process.argv.includes('--mobile')
-const [width, height] = (opt('size') || (mobile ? '390x844' : '1600x900')).split('x').map(Number)
-const b = await chromium.launch({ channel: 'msedge', headless: false, args: ['--force_high_performance_gpu', '--window-position=40,40'] })
-const p = await b.newPage({ viewport: { width, height } })
+// Screenshots of the replay: node scripts/shots.mjs t1,t2,... [mode] [--mobile | --size=1280x640] [--out=name] [--dir=.derived/preview]
+import { mkdirSync } from 'node:fs'
+import { arg, detectDemoDir, ensureServer, flag, launchBrowser, routeDemoData } from './browser.mjs'
+
+const times = (process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '20').split(',')
+const mode = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : 'director'
+const mobile = flag('mobile')
+const [width, height] = (arg('size') || (mobile ? '390x844' : '1600x900')).split('x').map(Number)
+const outDir = arg('dir', '.derived/preview')
+mkdirSync(outDir, { recursive: true })
+
+const server = await ensureServer()
+const browser = await launchBrowser({ gpu: 'high' })
+const demoDir = detectDemoDir()
+const p = await browser.newPage({ viewport: { width, height } })
+if (demoDir) await routeDemoData(p, demoDir)
 p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 900)) })
-p.on('pageerror', e => console.log('PAGEERROR', e.message, e.stack?.slice(0, 300)))
-await p.goto(`http://localhost:5190/?t=${times[0]}&mode=${mode}`)
-await p.waitForFunction(() => window.__ready, null, { timeout: 60000 }).catch(() => console.log('not ready'))
+p.on('pageerror', e => console.error('PAGEERROR', e.message, e.stack?.slice(0, 300)))
+
+await p.goto(`${server.url}/?t=${times[0]}&mode=${mode}`)
+await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
 for (const t of times) {
-  await p.evaluate(t => window.__replay.seek(+t), t)
+  await p.evaluate(t => { window.__replay.S.play = false; window.__replay.seek(+t) }, t)
   await p.waitForTimeout(700)
-  await p.screenshot({ path: `.derived/preview/${opt('out') || mode.replace(/[^\w]/g, '_')}_${t}${mobile ? '_m' : opt('size') ? '_' + opt('size') : ''}.png` })
+  const file = `${outDir}/${arg('out') || mode.replace(/[^\w]/g, '_')}_${t}${mobile ? '_m' : arg('size') ? '_' + arg('size') : ''}.png`
+  await p.screenshot({ path: file })
+  console.log('saved', file)
 }
-await b.close()
+await browser.close()
+await server.stop()
