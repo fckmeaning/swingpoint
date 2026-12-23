@@ -1,0 +1,29 @@
+# SwingPoint data contract
+
+Run `python pipeline/demo.py` to regenerate demo/ from seed 711. Serve its contents at /data/ in demo mode. Everything there is fictional, including Relay, its arena geometry, and the odds. Never mix it with a licensed build. IDs are strings. Times are seconds since round start except match t0 (seconds since the first round). Probabilities and deltas are fractions from attack's perspective unless specified. Coordinates are metres. Dates use YYYY-MM-DD. Fields below are required at the file root (arrays describe their elements).
+
+| File | Fields | Example |
+| --- | --- | --- |
+| coach.json | rounds teams players what price maps | teams = {"79":"Demo Ember"} |
+| headline.json | team what side rounds matches won odds gain half | side = "def" |
+| matches/index.json | id teams date maps rounds | maps = ["relay"] |
+| matches/*.json | id teams date known whole games players abilities rounds habits | games = [{"id":"demo0000","map":"relay","n":1,"score":{"79":13,"80":7}}] |
+| rounds/index.json | string | ["demo0000_1"] |
+| rounds/*.json | series map round date patch teams att def winner how end model p0 clock curve players tracks events | curve = [[0,0.5]] |
+| round.json | series map round date patch teams att def winner how end model p0 clock curve players tracks events | tracks = {"790":[[0,-18,0,30]]} |
+| *.sites.json | pair | [[-18,-16],[18,-16]] |
+| *.mesh.json | buffers size table tops sun | size = [80,80] |
+
+## Season
+Team and player lookups map IDs to display names and [name,team]. what maps decision codes to [side,label]. price is a list of decision estimates (empty when unmeasured). maps keys are arena names with cx,cy centre, size [width,height], sites and openings (five positions per opening), spread (mean distance to nearest site). Feed pairs [x,y] become world [y-cy,height,cx-x].
+Each round has sid (match), game, n, date, patch, map, att and def team IDs, won (attack), how, p0, load [attack,defence] in credits, agents by player, seen (optional zero-based open and site, plant and known times), rows and kills.
+Rows use [side,code,flag or null for situation,side odds,time,position or null,player or null]. Kills use [time,killer,victim,weapon,x1,y1,x2,y2,killer gain,traded flag].
+Headline is optional when no finding qualifies. won and odds are side means, gain their difference, half the match-clustered 95% margin.
+
+## Match and replay
+Index holds team names, map names and round count. Report teams map IDs to names, players to [name,team,agent]. known, whole and abilities indicate prior coverage, completion and cast availability. Habits use team, what, side, yes, n, usual (expected count), where [[round ID,time]]. Round ID joins first eight game characters and n with underscore.
+Match rounds include id, game, map, n, att, def, winner, how, end, t0, low [winner odds,time], curve [time,p] samples, steps (t,kind,who,on,with,d,p), count [kills,deaths,assists] and swing by player, seen.
+Replay players carry name, team, agent, role, loadout (credits), armor, items, optional rating and swing (duel,damage,utility,assist,trade,objective,death in own-side probability). clock accounts for unassigned changes. Tracks are [t,X,Y,Z]. Events have t,kind,p,d,credit [[player,category,delta]], optional actor,target,weapon,assists,trade,amount,source,apos,bpos,ability,cast,view,family,to,how,path,setup. Cast is origin. Destination is illustrative.
+
+## Map assets
+*.plan.png is a top-down RGBA plan, e.g. relay.plan.png. *.light.png stores baked lighting, e.g. relay.light.png. *.mesh.bin packs little-endian float32 or uint32 (type u) arrays indexed by buffers with byte off and element count n, e.g. wallPos. floor and wall use Pos and Nor triples and Idx triangles, wallLight pairs and wallCut scalars, rimPos and rimIdx outline geometry. table is height, sun a direction. *.tops.bin is a row-major byte grid, e.g. relay.tops.bin. tops gives rows, cols, cell width, low and step for height = low + byte × step.
