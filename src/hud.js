@@ -8,7 +8,7 @@ import { measure } from './round-room.js'
 const $ = s => document.querySelector(s)
 const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
 const pct = v => Math.round(v * 100)
-const signed = v => (v < 0 ? '−' : '+') + Math.abs(v * 100).toFixed(0)
+const signed = v => { const n = Math.abs(v * 100).toFixed(0); return (+n ? v < 0 ? '−' : '+' : '') + n }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
 const WHAT = { duel: 'duel', utility: 'ability', assist: 'assist', trade: 'traded by', objective: 'objective', damage: 'damage', death: 'death' }
 const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bombExploded: 'by detonation', timeExpired: 'on time' }
