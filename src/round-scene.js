@@ -89,7 +89,22 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     spike.add(core, eye); spike.traverse(o => { o.castShadow = true }); spike.visible = false; scene.add(spike)
   }
 
-  const kills = R.events.filter(e => e.kind === 'kill'), plant = R.events.find(e => e.kind === 'plant'), defuse = R.events.find(e => e.kind === 'defuse')
+  // The spike going off: a glow that flares and dies, a thin dome that grows, and a ring that runs out over the floor.
+  const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); for (const [k, v] of [[0, 1], [.12, .8], [.35, .25], [.7, .05], [1, 0]]) r.addColorStop(k, `rgba(255,255,255,${v})`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c) })()
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, map: glow, depthTest: false })), dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.ShaderMaterial({ ...additive, side: THREE.DoubleSide, uniforms: { k: { value: 0 } },
+    vertexShader: 'varying vec3 n, e; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.); n = normalize(normalMatrix * normal); e = normalize(-m.xyz); gl_Position = projectionMatrix * m; }',
+    fragmentShader: 'varying vec3 n, e; uniform float k; void main(){ gl_FragColor = vec4(vec3(1., .52, .12) * k * (.05 + pow(1. - abs(dot(normalize(n), normalize(e))), 2.5)), 1.); }' })), shock = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ ...additive, side: THREE.DoubleSide }))
+  const boom = [flash, dome, shock]; for (const m of boom) { m.visible = m.frustumCulled = false; scene.add(m) }
+  function blast(t) {
+    const a = explode?.apos ? t - explode.t : -1, on = a >= 0 && a < 2.4; for (const m of boom) m.visible = on
+    if (!on) return
+    const grow = 1 - Math.exp(-a * 3.2), fade = (1 - a / 2.4) ** 2
+    for (const m of boom) m.position.copy(V(explode.apos, .08))
+    flash.position.y += .6; flash.scale.setScalar(5 + grow * 9); flash.material.color.set(0xffb245).multiplyScalar(4 * Math.exp(-a * 2.6))
+    dome.scale.setScalar(.3 + grow * 5.5); dome.material.uniforms.k.value = 2.2 * fade; shock.scale.setScalar(.5 + grow * 8); shock.material.color.set(0xffc23a).multiplyScalar(1.4 * fade)
+  }
+
+  const explode = R.events.find(e => e.kind === 'explode'), kills = R.events.filter(e => e.kind === 'kill'), plant = R.events.find(e => e.kind === 'plant'), defuse = R.events.find(e => e.kind === 'defuse')
   for (const e of R.events) if (e.kind === 'explode') e.apos ??= R.events.find(x => x.kind === 'plant')?.apos // it goes off where it was planted
   const beats = R.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind) && (e.apos || e.bpos))
   const acts = R.events.filter(e => beats.includes(e) || e.kind === 'ability' && e.cast)
@@ -101,7 +116,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   const hud = makeHud({ R, casts: abilities.casts, faces: portraits(renderer, scene.environment, actors), us, them, usAtt, HEX, actors, beats, seek: t => { S.t = t; S.jump = true }, follow: id => S.mode === 'follow' && S.who === id ? show('director') : show('follow', id) })
   const END = R.end + 2.5
   const S = { t: 0, play: true, mode: 'director', who: kills[0]?.actor ?? [...actors.keys()][0], jump: true, orbit: 0, zoom: 1, rate: 1, tilt: 0, intro }
-  if (q.has('t')) { S.t = +q.get('t') || 0; S.play = q.has('round') }
+  if (q.has('t')) { S.t = THREE.MathUtils.clamp(+q.get('t') || 0, 0, END); S.play = q.has('round') }
   if (q.has('mode')) S.mode = q.get('mode')
   if (q.has('who')) S.who = Object.keys(R.players).find(id => R.players[id].name === q.get('who')) ?? S.who
   const modes = [...document.querySelectorAll('#modes [data-m]')]
@@ -150,20 +165,21 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   const BASE = .16, tanV = () => Math.tan(camera.fov * Math.PI / 360), right = new THREE.Vector3(), upward = new THREE.Vector3(), back = new THREE.Vector3(), rel = new THREE.Vector3()
   function axes(yaw, pitch) { back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); right.set(Math.cos(yaw), 0, -Math.sin(yaw)); upward.crossVectors(back, right) }
   // The part of the window the opening note leaves free, as a middle and a half size from -1 to 1.
-  const free = { x: 0, w: 1, y: 0, h: 1 }
+  const free = { x: 0, w: 1, y: 0, h: 1, side: false }
   function room() {
     const b = S.intro && $('#intro').getBoundingClientRect(), top = $('#top').lastElementChild.getBoundingClientRect().bottom
-    Object.assign(free, { x: 0, w: 1, y: 0, h: 1 }); if (!b) return
-    if (innerWidth > 800) { free.x = b.right / innerWidth; free.w = 1 - free.x } else { const c = (top + b.top) / 2 / innerHeight; free.y = 1 - 2 * c; free.h = Math.max(.14, (b.top - top) / innerHeight) }
+    Object.assign(free, { x: 0, w: 1, y: 0, h: 1, side: !!b && b.right < innerWidth * .75 }); if (!b) return
+    if (free.side) { free.x = b.right / innerWidth; free.w = 1 - free.x } else { const c = (top + b.top) / 2 / innerHeight; free.y = 1 - 2 * c; free.h = Math.max(.14, (b.top - top) / innerHeight) }
   }
   // Looks at the middle of the points from just far enough to keep all of them clear of the panels.
   function frameOn(points, yaw, pitch, least) {
     axes(yaw, pitch); let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, e = 0
     for (const p of points) { const x = p.dot(right), y = p.dot(upward); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); e += p.dot(back) / points.length }
     goalLook.copy(right).multiplyScalar((a + b) / 2).addScaledVector(upward, (c + d) / 2).addScaledVector(back, e)
-    const wide = S.mode === 'map', ty = tanV() * (wide ? .72 : S.intro && innerWidth <= 800 ? free.h : .56), tx = tanV() * camera.aspect * (wide ? .84 : S.intro && innerWidth > 800 ? free.w * .8 : innerWidth > 900 ? .62 : .8); let D = least
+    const wide = S.mode === 'map', ty = tanV() * (wide ? .72 : S.intro && !free.side ? free.h : .56), tx = tanV() * camera.aspect * (wide ? .84 : S.intro && free.side ? free.w * .8 : innerWidth > 900 ? .62 : .8); let D = least
     for (const p of points) { rel.subVectors(p, goalLook); D = Math.max(D, rel.dot(back) + Math.max(Math.abs(rel.dot(right)) / tx, Math.abs(rel.dot(upward)) / ty)) }
     if (S.intro) goalLook.addScaledVector(right, -D * tanV() * camera.aspect * free.x).addScaledVector(upward, -D * tanV() * free.y)
+    else if (innerHeight <= 600 && innerWidth >= 640) { if (!wide) goalLook.addScaledVector(right, -D * tanV() * camera.aspect * .36) } // a short window: the card stands on the left
     else if (innerWidth <= 800) goalLook.addScaledVector(upward, -D * tanV() * .2) // the moment card covers the bottom
     return D
   }
@@ -190,7 +206,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   const onSpot = (e, at) => [e.actor, e.target].some(id => { const a = actors.get(id); return a && !a.dead && a.pos.distanceTo(at) < 7 })
   const heads = Array.from({ length: 24 }, () => new THREE.Vector3())
   function shot(t) {
-    const b = beats.find(e => e.t > t - 1.6), aim = (points, yaw, pitch, least) => { const y = yaw + S.orbit, p = THREE.MathUtils.clamp(pitch + S.tilt, .35, 1.5), D = frameOn(points, y, p, least); goalEye.copy(goalLook).addScaledVector(back, D * S.zoom) }
+    const b = beats.find(e => e.t > t - 1.6) ?? beats.at(-1), aim = (points, yaw, pitch, least) => { const y = yaw + S.orbit, p = THREE.MathUtils.clamp(pitch + S.tilt, .35, 1.5), D = frameOn(points, y, p, least); goalEye.copy(goalLook).addScaledVector(back, D * S.zoom) }
     let speed = 2.2, n = 0; const put = p => { if (n < 23) { heads[n++].copy(p); heads[n++].copy(p).y += 1.9 } }
     if (S.mode === 'map') aim(corners, BASE, 1.12, 40)
     else if (S.mode === 'follow') { put(actors.get(S.who).pos); aim(heads.slice(0, n), BASE, .86, 17); speed = 4 }
@@ -250,7 +266,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
       m.material.color.set(HEX[R.players[e.actor].team]); m.material.opacity = Math.min(1, (2 - a) * 2) }
     for (; n < links.length; n++) links[n].visible = false
     n = 0
-    if (plant && t >= plant.t && (!defuse || t < defuse.t + .2) && n < rings.length) {
+    if (plant && t >= plant.t && (!defuse || t < defuse.t + .2) && (!explode || t < explode.t) && n < rings.length) {
       const a = (t - plant.t) % 1, m = rings[n++]; m.visible = true; m.position.copy(V(plant.apos, .07)); m.scale.setScalar(.3 + a * 1.7); m.material.color.set(0xffc23a).multiplyScalar(1.6 * (1 - a)) }
     for (; n < rings.length; n++) rings[n].visible = false
     n = 0
@@ -264,7 +280,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
       p.needsUpdate = true; m.visible = true; m.material.uniforms.c.value.set(HEX[R.players[linked.actor].team]); m.material.uniforms.head.value = THREE.MathUtils.smoothstep(t, linked.t - .6, linked.t)
       m.material.uniforms.k.value = 1 - THREE.MathUtils.smoothstep(t, linked.t + 1, linked.t + 1.8) }
     for (; n < arcs.length; n++) arcs[n].visible = false
-    spike.visible = !!plant && t >= plant.t
+    spike.visible = !!plant && t >= plant.t && !(explode && t >= explode.t + .15); blast(t)
     if (spike.visible) spike.position.copy(V(plant.apos))
     const w = at(beats.map(b => [b.t]), t)
     if (S.jump) { world.calm(); lastWave = w }
@@ -306,7 +322,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     const want = S.mode === 'director' && b ? .32 : 1
     S.rate += (want - S.rate) * Math.min(1, real * 9)
     const dt = S.play ? real * S.rate : 0
-    S.t = Math.min(END, S.t + dt)
+    S.t = THREE.MathUtils.clamp((S.t || 0) + dt, 0, END) // a time from a link or a script may be anything
     if (S.intro && S.t >= END - .1) { S.t = S.from; S.jump = true }
     if (S.t >= END && S.play) { S.play = false; $('#play').textContent = 'Replay' }
     const t = S.t
@@ -333,6 +349,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     if (floorAt && now > floorAt + 2500) { if (scale < .65 && pace > full * .85) { scale = 1; keepUntil = now + 60000; noRaiseUntil = 0; fit() } floorAt = 0 }
     if (slow > 30 && scale > .6 && now > keepUntil && document.visibilityState === 'visible') { if (scale === 1) full = pace; if (scale < .75) floorAt = now; scale = Math.max(.6, scale - .1); slow = 0; noRaiseUntil = now + patience; patience *= 3; fit() }
   }
+  S.t = THREE.MathUtils.clamp(S.t || 0, 0, END)
   for (const a of actors.values()) a.update(S.t, 9, true)
   progress('Drawing the first frame', 1); await breathe()
   await renderer.compileAsync(scene, camera)

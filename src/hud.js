@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { at } from './actors.js'
 import { DEMO } from './home.js'
 import { roundLine } from './round-copy.js'
+import { measure } from './round-room.js'
 
 const $ = s => document.querySelector(s)
 const nice = s => (s || '').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -40,7 +41,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
 
   const canvas = $('#curve'), g = canvas.getContext('2d'), tip = $('#tip'), T = R.end
   let W = 1, H = 1, vw = 1, vh = 1, still = null
-  const X = t => 7 + t / T * (W - 14), Y = p => H - 4 - p * (H - 8)
+  const X = t => 7 + t / T * (W - 14), Y = p => H - 8 - p * (H - 16)
   function plot() {
     still = document.createElement('canvas'); still.width = canvas.width; still.height = canvas.height
     const c = still.getContext('2d'); c.scale(canvas.width / W, canvas.height / H)
@@ -176,7 +177,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   const place = (x, y, z, camera) => { v.set(x, y, z).project(camera); return v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 ? [(v.x + 1) / 2 * vw, (1 - v.y) / 2 * vh] : null }
   return {
     profile, moved,
-    size(w, h) { vw = w; vh = h; moved(); for (const d of [...tags, ...calls, ...pops]) d._w = d._h = 0; const b = $('#graph').getBoundingClientRect(), r = Math.min(2, devicePixelRatio); if (!b.width) return; W = b.width; H = b.height; canvas.width = W * r; canvas.height = H * r; plot() },
+    size(w, h) { vw = w; vh = h; measure(); moved(); for (const d of [...tags, ...calls, ...pops]) d._w = d._h = 0; const b = $('#graph').getBoundingClientRect(), r = Math.min(2, devicePixelRatio); if (!b.width) return; W = b.width; H = b.height; canvas.width = W * r; canvas.height = H * r; plot() },
     draw(t, camera, wide) {
       const i = Math.min(R.curve.length - 1, Math.floor(t * 2)), k = at(steps, t)
       const fresh = k >= 0 && steps[k][0] > R.curve[i][0] ? steps[k][1] : R.curve[i][1]
@@ -208,14 +209,15 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
         const d = calls[n++]; if (d._c !== c) { d.children[0].textContent = nice(c.e.ability); d.children[1].textContent = c.f.label; d.style.setProperty('--c', HEX[c.team]); d._c = c; d._w = 0 }
         if (lay(d, ...at2, busy, 90)) d.style.opacity = Math.min(1, a * 6, (2.4 - a) * 2) }
       for (; n < calls.length; n++) calls[n].style.display = 'none'
-      { const e = beats[b], d = pops[0], a = e ? t - e.t : -1, spot = e && (e.bpos || e.apos), at2 = a >= 0 && a <= 2 && e.actor ? place(spot[0], spot[1] + 2.9, spot[2], camera) : null
+      { const e = beats[b], d = pops[0], a = e ? t - e.t : -1, spot = e && (e.bpos || e.apos), at2 = a >= 0 && a <= 2 && spot ? place(spot[0], spot[1] + 2.9, spot[2], camera) : null
         if (!at2) d.style.display = 'none'
-        else { const team = R.players[e.actor].team; if (d._e !== e) { d.style.setProperty('--c', HEX[team]); d.replaceChildren(signed(e.d * (team === R.att ? 1 : -1)), el('span', '', title(e))); d._e = e; d._w = 0 }
+        else { const team = e.actor ? R.players[e.actor].team : R.att; if (d._e !== e) { d.style.setProperty('--c', HEX[team]); d.replaceChildren(signed(e.d * (team === R.att ? 1 : -1)), el('span', '', title(e))); d._e = e; d._w = 0 }
           if (lay(d, ...at2, busy, 140)) d.style.opacity = Math.min(1, (2 - a) * 2) } }
       now = Math.min(t, T); const sec = Math.round(now); if (sec !== told) { told = sec; slider.setAttribute('aria-valuenow', sec); slider.setAttribute('aria-valuetext', `${sec} seconds, ${R.teams[us]} ${P}%`) }
       if (!still) return
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); g.drawImage(still, 0, 0)
       g.fillStyle = '#fff'; g.fillRect(Math.round(X(Math.min(t, T)) * canvas.width / W) - 1, 0, 2, canvas.height)
+      const e = beats[b]; if (e) { const k = canvas.width / W; g.beginPath(); g.arc(X(e.t) * k, Y(mine(e.p)) * k, 6 * k, 0, 7); g.fillStyle = e.kind === 'kill' ? HEX[R.players[e.actor].team] : '#ffd35a'; g.fill(); g.lineWidth = 2 * k; g.strokeStyle = '#fff'; g.stroke() } // the moment on the card, over the time line
     }
   }
 }
