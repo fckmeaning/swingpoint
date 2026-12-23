@@ -1,14 +1,14 @@
 import { spawn } from 'node:child_process'
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
 import { join, normalize, resolve, sep } from 'node:path'
-import { files, inBuild, inDemo } from './tools/leak.mjs'
+import { files, inBuild, inDemo, realData } from './tools/leak.mjs'
 
 const TYPES = { '.json': 'application/json', '.png': 'image/png' }
 
 // Serves /data and, outside the demo, runs the match intake next to the dev server, on this computer only.
 const local = demo => ({ name: 'local', apply: 'serve', configureServer(server) {
   // Built data is read from disk on every request: the dev server lists public files once, so a match analysed later would be missing.
-  const home = server.config.root, root = demo ? join(home, 'demo') : join(home, 'public', 'data')
+  const home = server.config.root, root = demo ? join(home, 'demo') : realData(home)
   if (demo && !existsSync(root)) throw new Error('The demo data is missing. Build it with: python pipeline/demo.py')
   server.middlewares.use('/data', (q, s) => {
     let f; try { f = normalize(join(root, decodeURIComponent(q.url.split('?')[0]))); if (!f.startsWith(root + sep) || !statSync(f).isFile()) throw 0 } catch { s.statusCode = 404; return s.end() }

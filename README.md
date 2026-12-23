@@ -40,25 +40,16 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Clone the official data repository anywhere outside this one and set `STL_DATA_DIR` to its folder. Set `PYTHONUTF8=1` as well. Then run these in order:
+Clone the official data repository outside this one, then name two folders: where that data is, and where the results go. Keep both out of cloud-synced folders such as OneDrive, because the licence does not allow the data to be shared.
 
 ```
-.venv\Scripts\python pipeline\ingest.py
-.venv\Scripts\python pipeline\winprob.py
-.venv\Scripts\python pipeline\mapbuild.py lotus haven icebox pearl fracture corrode ascent bind abyss split sunset breeze
-.venv\Scripts\python pipeline\mapmesh.py lotus haven icebox pearl fracture corrode ascent bind abyss split sunset breeze
-.venv\Scripts\python pipeline\rating.py swings
-.venv\Scripts\python pipeline\plays.py build
-.venv\Scripts\python pipeline\rating.py fit
-.venv\Scripts\python pipeline\tactics.py features
-.venv\Scripts\python pipeline\tactics.py train
-.venv\Scripts\python pipeline\decisions.py build
-.venv\Scripts\python pipeline\decisions.py price
-.venv\Scripts\python pipeline\coach.py build
-.venv\Scripts\python pipeline\export_round.py --team 79
+$env:PYTHONUTF8 = 1
+$env:STL_DATA_DIR = "C:\swingpoint\grid-data"
+$env:SWING_OUTPUT_DIR = "C:\swingpoint\output"
+.venv\Scripts\python pipeline\build.py --real --team 79
 ```
 
-Team 79 is Cloud9. Start the app with `npm run dev` and open http://localhost:5190/coach.html. This also starts the match intake service, which listens on this computer only.
+The build runs every stage in order and continues where it stopped if you run it again. Team 79 is Cloud9. Start the app with `npm run dev` in the same terminal and open http://localhost:5190/coach.html. This also starts the match intake service, which listens on this computer only.
 
 ## How it works
 

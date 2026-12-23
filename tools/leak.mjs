@@ -10,6 +10,8 @@ const BUILT = /(^|\/)((coach|headline|ratings|round)\.json|[\w-]+\.(mesh|map|sit
 
 export const files = dir => existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => !f.isDirectory()).map(f => join(f.parentPath, f.name)) : []
 const same = (a, b) => existsSync(b) && statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b))
+// Real data lives in public/data, or in the output folder the pipeline was given.
+export const realData = root => process.env.SWING_OUTPUT_DIR ? join(resolve(process.env.SWING_OUTPUT_DIR), 'public', 'data') : join(root, 'public', 'data')
 const path = (root, f) => relative(root, f).split(sep).join('/')
 
 // A build: everything under data/ must be exactly the demo file of that name, and nothing outside it may look like match data.
@@ -19,7 +21,7 @@ export function inBuild(root, dist = join(root, 'dist')) {
 // Real files copied into the demo folder would pass the check above, so they are looked for by content.
 export function inDemo(root) {
   const real = new Map()
-  for (const f of files(join(root, 'public', 'data'))) { const n = statSync(f).size; if (n > 64) real.set(n, [...real.get(n) ?? [], f]) } // tiny files, such as an empty list, may match by chance
+  for (const f of [...new Set([realData(root), join(root, 'public', 'data')])].flatMap(files)) { const n = statSync(f).size; if (n > 64) real.set(n, [...real.get(n) ?? [], f]) } // tiny files, such as an empty list, may match by chance
   return files(join(root, 'demo')).filter(f => real.get(statSync(f).size)?.some(r => same(f, r))).map(f => path(root, f))
 }
 export function inGit(root) {
@@ -29,7 +31,7 @@ export function inGit(root) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(import.meta.dirname, '..')
-  const bad = [['in the build', inBuild(root)], ['in the demo folder, copied from public/data', inDemo(root)], ['tracked by git', inGit(root)]].filter(([, v]) => v.length)
+  const bad = [['in the build', inBuild(root)], ['in the demo folder, copied from real data', inDemo(root)], ['tracked by git', inGit(root)]].filter(([, v]) => v.length)
   for (const [where, v] of bad) console.error(`Match data ${where}:\n${v.slice(0, 20).map(f => '  ' + f).join('\n')}${v.length > 20 ? `\n  and ${v.length - 20} more` : ''}`)
   if (bad.length) process.exit(1)
   console.log('No match data in the build, the demo folder or git.')
