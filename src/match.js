@@ -4,13 +4,10 @@ import './coach.css'
 import './demo.css'
 import { DEMO, homeTeam } from './home.js'
 import { tabs } from './tabs.js'
+import { $, clock, el, json, nice, pct, signed, svg } from './util.js'
 import { NAME } from './words.js'
 
-const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
-const svg = (t, a, x) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); if (x !== undefined) e.textContent = x; return e }
-const $ = s => document.querySelector(s), nice = s => s ? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ') : '', pct = x => Math.round(x * 100) + '%'
-const signed = (x, d = 0) => (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(d), clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-const matches = () => fetch('/data/matches/index.json').then(r => r.ok ? r.json() : []).catch(() => [])
+const matches = () => json('/data/matches/index.json', [])
 const id = new URLSearchParams(location.search).get('id') ?? (DEMO ? (await matches()).at(-1)?.id : null) // the demo opens its finished review
 if (id && /^[\w-]{1,40}$/.test(id)) review(id); else begin()
 

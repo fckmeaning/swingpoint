@@ -1,3 +1,5 @@
+import { nice } from './util.js'
+
 // What the pages call each situation and decision. The codes come from pipeline/coach.py and pipeline/decisions.py.
 export const NAME = {
   pistol: 'Pistol rounds', eco: 'On an eco', versus_eco: 'Against an eco', full_buy: 'Both teams on a full buy', up_first: 'After getting the first kill', down_first: 'After losing the first player',
@@ -7,3 +9,4 @@ export const NAME = {
   rush: 'On a plant area within 20 s', split_hit: 'Area hit from two sides', readable_20: 'Target readable at 20 s', empty_site_15: 'A plant area left empty at 15 s',
   few_at_plant: 'Two or fewer around the planter', leave_site: 'Off the site 8 s after the plant', retake_alone: 'First retake fight taken alone', dry_retake: 'First retake fight without any ability'
 }
+export const name = w => NAME[w] ?? (w.startsWith('open:') ? 'Opening' : w.startsWith('map:') ? `${nice(w.slice(4))}, whole rounds` : w)

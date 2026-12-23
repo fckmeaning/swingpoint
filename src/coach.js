@@ -5,20 +5,18 @@ import './coach.css'
 import './demo.css'
 import { DEMO, homeTeam } from './home.js'
 import { tabs } from './tabs.js'
-import { NAME } from './words.js'
+import { NAME, name } from './words.js'
+import { findings, gather } from './stats.js'
+import { $, el, json, nice, pct, side, signed as points, svg } from './util.js'
 
-const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
-const $ = s => document.querySelector(s)
+const signed = (x, d = 1) => points(x, d)
 const D = await fetch('/data/coach.json').then(r => r.json()).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
-const have = new Set(await fetch('/data/rounds/index.json').then(r => r.ok ? r.json() : []).catch(() => []))
-const nice = s => s ? s[0].toUpperCase() + s.slice(1).replaceAll('-', ' ') : '', pct = x => Math.round(x * 100) + '%'
-const signed = (x, d = 1) => (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(d), side = s => s === 'att' ? 'attack' : 'defence'
+const have = new Set(await json('/data/rounds/index.json', []))
 const played = {}; for (const r of D.rounds) for (const t of [r.att, r.def]) played[t] = (played[t] || 0) + 1
 const US = homeTeam(Object.keys(D.teams), D.home) ?? Object.keys(played).sort((a, b) => played[b] - played[a])[0]
 D.rounds.forEach(r => { r.id = r.game.slice(0, 8) + '_' + r.n })
 
 // ---------- words ----------
-const name = w => NAME[w] ?? (w.startsWith('open:') ? 'Opening' : null) ?? (w.startsWith('map:') ? `${nice(w.slice(4))}, whole rounds` : w)
 // What to look at on the tape. Never a promise that changing it wins rounds.
 const CHECK = {
   pistol: ['Review pistol buys and the first 20 seconds.', 'Keep these pistol plans.'], eco: ['Check whether these ecos stack one site or split for picks.', 'Keep this eco setup.'],
@@ -51,49 +49,8 @@ function drawFilters() {
   $('#filters').replaceChildren(...made.slice(0, 3), more)
 }
 
-// ---------- numbers ----------
-const crit = m => 1.96 + 2.4 / Math.max(.2, m - 2) // close to Student for few matches
-function mean(v, cluster) { // whole matches stay together: rounds of one match are not independent
-  const n = v.length; if (!n) return null
-  const m = v.reduce((a, b) => a + b, 0) / n, g = new Map(); v.forEach((x, i) => g.set(cluster[i], (g.get(cluster[i]) || 0) + x - m))
-  const c = g.size, se = c > 1 ? Math.sqrt([...g.values()].reduce((a, b) => a + b * b, 0) * c / (c - 1)) / n : Infinity, half = crit(c) * se
-  return { m, half, n, c, p: se > 0 ? 2 * (1 - cdf(Math.abs(m / se) * 1.96 / crit(c))) : 1 }
-}
-const cdf = z => { const t = 1 / (1 + .2316419 * z), d = .3989423 * Math.exp(-z * z / 2); return 1 - d * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))) }
-const inScope = (r, s, t) => (!F.map || r.map === F.map) && (!F.side || s === F.side) && (!F.patch || r.patch === F.patch)
-
-function gather() {
-  const mine = new Map(), peers = new Map(), rounds = [], kills = []
-  for (const r of D.rounds) for (const s of ['att', 'def']) {
-    if (!inScope(r, s)) continue
-    const t = r[s], foe = s === 'att' ? r.def : r.att, own = t === F.team
-    if (own && (F.foe && foe !== F.foe || F.agent && !Object.entries(r.agents).some(([p, a]) => a === F.agent && D.players[p][1] === t && (!F.player || p === F.player)) || F.player && !r.agents[F.player])) continue
-    if (own) { const won = r.won === (s === 'att'); rounds.push({ r, s, won }); for (const k of r.kills) kills.push({ r, s, k }) }
-    for (const x of r.rows) { if (x[0] !== s) continue
-      const key = x[1] + '|' + s, M = own ? mine : peers; let a = M.get(key); if (!a) M.set(key, a = [])
-      a.push({ r, s, yes: x[2], p: x[3], t: x[4], at: x[5], who: x[6], won: r.won === (s === 'att') }) }
-  }
-  // every map and side as a whole, from the odds before the round starts
-  if (!F.map) for (const { r, s, won } of rounds) { const key = `map:${r.map}|${s}`; let a = mine.get(key); if (!a) mine.set(key, a = []); a.push({ r, s, yes: null, p: s === 'att' ? r.p0 : 1 - r.p0, t: 0, at: null, won }) }
-  const results = [], habits = []
-  for (const [key, v] of mine) { const [what, s] = key.split('|'), yes = v[0].yes !== null
-    if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds: v.reduce((a, x) => a + x.p, 0) / v.length }) }
-    else { const base = {}, all = peers.get(key) || []; for (const x of all) { const b = base[x.r.map] ??= [0, 0]; b[0] += x.yes; b[1]++ }
-      const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), q = mean(v.map(x => x.yes - (base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total)), v.map(x => x.r.sid)), flagged = v.filter(x => x.yes), rate = flagged.length / v.length
-      habits.push({ key, what, s, v: flagged, ...q, rate, peers: rate - q.m, price: D.price.find(p => p.what === what && p.side === s) }) } }
-  return { rounds, kills, results, habits }
-}
 
 // ---------- findings ----------
-function findings(G) {
-  const tests = [...G.results.map(x => ({ ...x, kind: 'result' })), ...G.habits.map(x => ({ ...x, kind: 'habit' }))].filter(x => x.n >= 25 && x.c >= 6).sort((a, b) => a.p - b.p)
-  let last = -1; tests.forEach((x, i) => { if (x.p <= .1 * (i + 1) / tests.length) last = i }) // at most about one in ten of these is luck
-  tests.forEach((x, i) => { x.solid = i <= last })
-  // a solid result first, then a habit with a proven price, then the rest; weak leads only to fill the list
-  const score = x => (x.solid ? 4 : 0) + (x.kind === 'result' ? 1 : 0) + (x.kind === 'habit' && x.price?.confirmed ? 2 : 0) - x.p
-  const keep = tests.filter(x => x.solid || x.p < .05), twin = { spread_25: 'grouped_25' } // two ways to say one thing: show one
-  return { tried: tests.length, list: keep.filter(x => !keep.some(y => y.what === twin[x.what])).sort((a, b) => score(b) - score(a)).slice(0, 7), weak: tests.filter(x => x.kind === 'result' && x.m < 0 && !x.solid && x.p >= .05 && x.p < .35).sort((a, b) => a.m - b.m).slice(0, 2) }
-}
 function card(x) {
   const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)), T = teamName(F.team); b.type = 'button'; b.dataset.key = x.key
   big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${side(x.s)} rounds, peers ${pct(x.peers)}`))
@@ -180,7 +137,6 @@ function drawRounds(G, sel) {
 }
 
 // ---------- tables ----------
-const svg = (t, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in a) e.setAttribute(k, a[k]); return e }
 function interval(m, half, max, plain) { // value and its range around zero
   const s = svg('svg', { role: 'img', 'aria-label': `${signed(m)} with range ${signed(m - half)} to ${signed(m + half)}` }), x = v => 50 + Math.max(-49, Math.min(49, v / max * 50)) + '%', c = Math.abs(m) <= half ? 'var(--dim)' : plain ? 'var(--ink)' : m > 0 ? 'var(--us)' : 'var(--lo)'
   s.append(svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 30, stroke: '#ffffff40' }), svg('line', { x1: x(m - half), x2: x(m + half), y1: 15, y2: 15, stroke: c, 'stroke-width': 2 }), svg('circle', { cx: x(m), cy: 15, r: 5, fill: c, stroke: 'var(--bg)', 'stroke-width': 2 })); return s
@@ -218,7 +174,7 @@ function select() {
 }
 const save = () => history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus }).filter(([, v]) => v)))
 function draw() {
-  drawFilters(); G = gather(); found = findings(G)
+  drawFilters(); G = gather(D, F); found = findings(G)
   const w = G.rounds.filter(x => x.won).length, T = teamName(F.team), m = new Set(G.rounds.map(x => x.r.sid)).size
   $('#title').textContent = F.team === US ? `${T}: review` : `${T}: scouting`; $('#hf').textContent = F.team === US ? 'What stands out' : 'How to play against them'
   $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rounds in ${m} matches, ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
