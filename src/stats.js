@@ -33,7 +33,7 @@ export function gather(D, F) {
       const q = mean(v.map(x => x.yes - usual(x)), v.map(sid)), o = mean(all.map(x => x.yes - usual(x)), all.map(sid)), flagged = v.filter(x => x.yes), rate = flagged.length / v.length
       // The other teams' average is uncertain too, and a team that never does it has no spread of its own: 0 of 170 is not proof of 0%.
       const near = (flagged.length + 1) / (v.length + 2); q.se = Math.hypot(Math.max(q.se, Math.sqrt(near * (1 - near) / v.length)), o?.se ?? 0); Object.assign(q, range(q.m, q.se, q.c))
-      habits.push({ key, what, s, v: flagged, ...q, rate, peers: rate - q.m, price: D.price.find(p => p.what === what && p.side === s) }) } }
+      habits.push({ key, what, s, v: flagged, not: v.filter(x => !x.yes), ...q, rate, peers: rate - q.m, price: D.price.find(p => p.what === what && p.side === s) }) } }
   return { rounds, kills, results, habits }
 }
 

@@ -26,6 +26,7 @@ if (R) open(); else fail('This round is not available in 3D', 'Its replay file c
 
 async function open() {
   const us = homeTeam([R.att, R.def].map(String), R.home) ?? R.att, them = us === R.att ? R.def : R.att
+  for (const e of R.events) if (e.kind === 'explode') e.apos ??= R.events.find(x => x.kind === 'plant')?.apos // it goes off where it was planted
   const beats = R.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind) && (e.apos || e.bpos)), from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
   for (const [box, id] of [['#ta', us], ['#tb', them]]) { $(box + ' .name').textContent = R.teams[id]; $(box + ' .role').textContent = id === R.att ? 'attacking' : 'defending' }
   const p = R.curve[Math.min(R.curve.length - 1, Math.floor((intro ? from : 0) * 2))][1], mine = us === R.att ? p : 1 - p
@@ -60,5 +61,8 @@ function note(H, us) {
   if (!F) { $('#more').textContent = 'See every round'; return }
   for (const [box, v, x] of [['#won', F.won, H.won], ['#odds', F.odds, H.odds]]) { $(box + ' b').textContent = v; $(box + ' i').style.setProperty('--w', x) }
   $('#intro .proof').replaceChildren(...F.proof.map(x => el('span', '', x))); $('#stat').hidden = false
+  // advice only makes sense about someone we play against
+  const id = Object.keys(R.teams).find(t => R.teams[t] === H.team)
+  if (F.drill && id && id !== us) { $('#drill').append(el('b', '', 'Practise: '), F.drill); $('#drill').hidden = false; $('.act .second').textContent = `Brief on ${H.team}`; $('.act .second').href = `/brief.html#team=${id}` }
   $('#more').href = `/coach.html#team=${H.home ?? Object.keys(R.teams).find(t => R.teams[t] === H.team) ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
 }

@@ -75,10 +75,11 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   function why(e, i) {
     const c = count(e.t + .001), was = count(e.t - .001)
     const parts = []
-    if (e.kind === 'kill') parts.push(`${was[0]}v${was[1]} becomes ${c[0]}v${c[1]}${e.weapon ? ' with the ' + nice(e.weapon) : ''}.`)
+    if (e.kind === 'kill') parts.push(`${e.weapon ? `${nice(e.weapon)} kill: ` : ''}${was[0]}v${was[1]} becomes ${c[0]}v${c[1]}.`)
     if (e.trade) parts.push('It answers a teammate’s death within 5 seconds.')
     if (e.kind === 'kill' && e.credit.some(c => c[0] === e.actor && c[1] === 'utility')) parts.push('The ability itself got the kill.')
     if (e.assists?.length) parts.push(`${e.assists.map(name).join(' and ')} set it up.`)
+    if (e.kind === 'explode') { const left = c[us === R.att ? 1 : 0]; parts.push(left ? `${left} ${left === 1 ? 'defender was' : 'defenders were'} alive and could not defuse in time.` : 'No defender was left to defuse.') }
     if (e.kind === 'plant') parts.push('The clock now works for the attackers.')
     if (i === beats.length - 1) parts.push(`${R.teams[R.winner]} win the round ${HOW[R.how] || ''}.`)
     return parts.join(' ')
@@ -113,7 +114,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       u.append(el('small', '', 'Context, not scored')); more.append(u)
     }
     if (more.children.length > 1) b.append(more)
-    if (i === beats.length - 1) { const n = el('nav'), go = (x, href) => { const a = el('a', '', x); a.href = href; n.append(a) }; go('Scout an opponent', '/brief.html'); go('Season review', '/coach.html'); b.append(n) }
+    if (i === beats.length - 1) { const n = el('nav'), go = (x, href) => { const a = el('a', '', x); a.href = href; n.append(a) }; const foe = Object.keys(R.teams).find(t => t !== us); go(`Brief on ${R.teams[foe]}`, `/brief.html#team=${foe}&map=${R.map}`); go('Season review', '/coach.html'); b.append(n) }
     story.append(b)
   }
   // Career card of the followed player, against the player's own league.

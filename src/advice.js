@@ -5,10 +5,10 @@ export const RESULT = {
   eco: ['rounds where they save', 'Respect their saves: keep distance and clear close corners in pairs.', 'Take space early when they save, and keep your rifles alive.'],
   versus_eco: ['rounds against a save', 'Do not count on a cheap round. Save fully or force together.', 'Prepare one stacked save round: they let these slip.'],
   full_buy: ['rounds where both teams buy in full', 'Bring a planned opening for full buys instead of a slow default.', 'Slow full buys down and let your default work.'],
-  up_first: ['rounds after they get the first kill', 'Drill playing four against five: regroup first, then trade.', 'Losing the first player is not the end: practise the calm regroup.'],
+  up_first: ['rounds after they get the first kill', 'Drill playing four against five: regroup first, then trade.', 'If you lose the first player, do not save or force. Regroup and hit together: they lose this lead more often than they should.'],
   down_first: ['rounds after they lose their first player', 'After your first kill, close in pairs. Do not hunt alone.', 'After your first kill, take map control at once: they rarely recover.'],
-  after_plant: ['rounds after they plant', 'Practise retakes with utility saved for the spike, or stop the plant.', 'Give ground and play the retake: they often lose it after the plant.'],
-  retake: ['rounds after you plant', 'Practise positions after the plant that cover each other and the defuse.', 'Get the spike down early: they struggle to take the area back.'],
+  after_plant: ['rounds after they plant', 'Drill retakes with abilities saved for the spike, or stop the plant.', 'Give ground and play the retake: they often lose it after the plant.'],
+  retake: ['rounds after you plant', 'Drill positions after the plant that cover each other and the defuse.', 'Get the spike down early: they struggle to take the area back.'],
   clutch: ['rounds with their last player alive', 'Trade the last player in pairs and play the clock.', 'Hold the numbers and make the last player come to you.'],
   map: ['whole rounds here', 'Weigh this side in the veto and prepare your best plan for it.', 'Weigh this side in the veto: it is one to look for.']
 }
@@ -20,10 +20,10 @@ export const HABIT = {
   grouped_25: ['have four or more together at 25 s', 'Drill the fast rotation, and keep one player to catch the group from behind.', 'Do not stack early: at 25 s they are still spread over the map.'],
   spread_25: ['have nobody grouped at 25 s', 'Pick one lane and fight it two against one.', 'Expect a group by 25 s. Keep a rotation ready.'],
   stack_25: ['stack three or more defenders at 25 s', 'Show presence in one area, then finish in the other.', 'They stay balanced: fakes gain little, so win one lane and trade.'],
-  late_start: ['wait past 45 s for the first fight', 'Take space early and keep utility for the last 40 seconds.', 'Be set early: their first fight comes before 45 s.'],
+  late_start: ['wait past 45 s for the first fight', 'Take space early and keep abilities for the last 40 seconds.', 'Be set early: their first fight comes before 45 s.'],
   spread_when_up: ['spread out after going a player ahead', 'After losing one, regroup and trade the nearest lone player.', 'They stay close when ahead: use area abilities, not lone duels.'],
   grouped_when_down: ['stay tight together after losing a player', 'Keep area damage and stuns for the group after your first kill.', 'After your first kill they split up. Clear the map in pairs.'],
-  rush: ['are on a plant area within 20 s', 'Drill the first 20 seconds: early delay utility and a fixed fallback spot.', 'Early on you can fight for space: they seldom go straight to an area.'],
+  rush: ['are on a plant area within 20 s', 'Drill the first 20 seconds: early abilities to delay them, and a fixed fallback spot.', 'Early on you can fight for space: they seldom go straight to an area.'],
   split_hit: ['hit an area from two sides', 'Assign one player to each entrance and practise falling back together.', 'They mostly come through one entrance. Set the crossfire there.'],
   readable_20: ['show their target by 20 s', 'Call the rotation at 20 s and check it against the rounds below.', 'Do not rotate on early signs: they hide the target well.'],
   empty_site_15: ['leave a plant area empty at 15 s', 'Prepare one fast plan with a scout on each area at 15 s.', 'Both areas are covered early. Win a fight first, then choose.'],
@@ -32,3 +32,7 @@ export const HABIT = {
   retake_alone: ['take the first retake fight alone', 'After the plant, hold the entrance in pairs and take the first one.', 'They retake together. Use delay abilities to split them.'],
   dry_retake: ['start the retake without an ability', 'After the plant, hold close angles: they come in without cover.', 'Abilities come before the retake. Play further from the spike.']
 }
+// What to practise against a finding about an opponent. m: above zero means better, or more often, than expected.
+export const drill = (what, m) => (HABIT[what] ?? RESULT[what.split(':')[0]])?.[m > 0 ? 1 : 2]
+// Where a named holder starts with the Operator often enough to plan for.
+export const OPERATOR = { att: 'Break their long line of sight early, then close the distance together.', def: 'Block or flash these spots before anyone crosses.' }

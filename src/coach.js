@@ -6,6 +6,7 @@ import './demo.css'
 import { DEMO, homeTeam, setHome } from './home.js'
 import { tabs } from './tabs.js'
 import { NAME, name } from './words.js'
+import { drill } from './advice.js'
 import { findings, gather } from './stats.js'
 import { drawOperator } from './operator.js'
 import { drawUtility } from './utility.js'
@@ -57,10 +58,10 @@ function card(x) {
   const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)), T = teamName(F.team); b.type = 'button'; b.dataset.key = x.key
   big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${side(x.s)} rounds, peers ${pct(x.peers)}`))
   const h = el('h3', '', `${name(x.what)}, ${side(x.s)}`), p = el('p'), ev = el('p', 'ev')
-  if (x.kind === 'result') p.textContent = `${T} win ${pct(x.won)} where the odds say ${pct(x.odds)}. ${F.team === US ? (CHECK[x.what] ?? ['Weigh this in the veto and review the opening plan.', 'Weigh this in the veto: a side to look for.'])[x.m > 0 ? 1 : 0] : x.m > 0 ? 'Avoid giving them this spot.' : 'A spot to steer them into.'}`
+  if (x.kind === 'result') p.textContent = `${T} win ${pct(x.won)} where the odds say ${pct(x.odds)}. ${F.team === US ? (CHECK[x.what] ?? ['Weigh this in the veto and review the opening plan.', 'Weigh this in the veto: a side to look for.'])[x.m > 0 ? 1 : 0] : drill(x.what, x.m) ?? ''}`
   else { const more = x.m > 0 ? 'more' : 'less', e = x.price
     p.textContent = `${T} do this ${more} often than other top teams. ` + (e?.confirmed ? `In ${e.seen.toLocaleString("en")} rounds across all leagues it ${e.all.effect < 0 ? 'costs' : 'adds'} ${Math.abs(e.all.effect * 100).toFixed(1)} rounds per 100 times it happens, so this is ${(x.m > 0) === (e.all.effect > 0) ? 'an advantage' : 'a leak'}.`
-      : F.team === US ? (x.m > 0 ? 'No proven gain or cost across the league, but opponents can read it. Worth varying.' : 'No proven gain or cost across the league, so no reason to change it.') : x.m > 0 ? 'Expect it and prepare for it.' : 'Do not plan around it.') }
+      : F.team === US ? (x.m > 0 ? 'No proven gain or cost across the league, but opponents can read it. Worth varying.' : 'No proven gain or cost across the league, so no reason to change it.') : drill(x.what, x.m) ?? '') }
   ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, needs more rounds'), `${x.n} rounds, ${x.c} matches, range ${signed(x.m - x.half, 0)} to ${signed(x.m + x.half, 0)}${x.kind === 'habit' ? ' points' : ''}`)
   b.append(big, h, p, ev); b.onclick = () => pick(x.key); return b
 }
@@ -158,7 +159,7 @@ function drawRounds(G, sel) {
   if (sel) { const bad = sel.kind !== 'habit' && sel.m < 0; v = [...sel.v]; title = sel.yesOnly || sel.habit ? 'Rounds where it happened' : bad ? 'Rounds that got away' : 'Rounds won from the worst odds'
     if (!sel.habit) v = v.filter(x => x.won !== bad).sort((a, b) => bad ? b.p - a.p : a.p - b.p); else v.sort((a, b) => b.p - a.p || a.won - b.won).sort((a, b) => a.won - b.won) }
   else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v).filter(x => x.won).sort((a, b) => a.p - b.p) }
-  const seen = new Set(); v = v.filter(x => !seen.has(x.r.id) && seen.add(x.r.id)); const total = v.length
+  const seen = new Set(); v = v.filter(x => !seen.has(x.r.id) && seen.add(x.r.id)); v = [...v.filter(x => have.has(x.r.id)), ...v.filter(x => !have.has(x.r.id))]; const total = v.length // rounds you can open come first
   $('#hr').textContent = total ? `${title}: ${Math.min(8, total)} of ${total}` : 'No such rounds in these filters'
   $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `from ${pct(x.p)}`)))
 }
@@ -178,9 +179,9 @@ function table(head, rows, kind) {
 }
 function drawTables(G) {
   const order = Object.keys(NAME), rank = x => order.indexOf(x.what) + 1 || 99, sort = (a, b) => rank(a) - rank(b) || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0) || (a.s < b.s ? -1 : 1), label = x => F.side ? name(x.what) : `${name(x.what)}, ${side(x.s)}`
-  const R = G.results.filter(x => x.n >= 10).sort(sort), H = G.habits.filter(x => x.n >= 10).sort(sort)
+  const R = G.results.filter(x => x.n >= 10).sort(sort), flat = x => Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995), H = G.habits.filter(x => x.n >= 10 && !flat(x)).sort(sort), same = G.habits.filter(x => x.n >= 10 && flat(x)).length
   $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['95% range', 'mid']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
-  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Others'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))))
+  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Others'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
   // players: duels only, so this table is not the career rating
   const P = {}, get = p => P[p] ??= { rounds: 0, k: 0, d: 0, fk: 0, fd: 0, net: 0, op: 0, opd: 0, opr: new Set(), opw: 0, traded: 0 }
   for (const { r, won } of G.rounds) { for (const p in r.agents) if (D.players[p][1] === F.team) get(p).rounds++

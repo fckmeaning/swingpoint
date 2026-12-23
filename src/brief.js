@@ -3,7 +3,7 @@ import '@fontsource-variable/overpass'
 import './coach.css'
 import './brief.css'
 import './demo.css'
-import { HABIT, RESULT } from './advice.js'
+import { drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
 import { findings, gather } from './stats.js'
 import { $, el, json, nice, pct, side, signed } from './util.js'
@@ -46,26 +46,27 @@ function controls() {
 // ---------- the three points ----------
 // Rounds that show it best, from different matches where possible, and only ones that open in 3D.
 function proof(x, n = 3) {
-  const strong = x.kind === 'habit' || x.m > 0, seen = new Set(), v = x.v.filter(o => have.has(o.r.id) && (x.kind === 'habit' || o.won === strong)).sort((a, b) => strong ? a.p - b.p : b.p - a.p)
+  const habit = x.kind === 'habit', strong = habit || x.m > 0, seen = new Set(), from = habit && x.m < 0 ? x.not : x.v
+  const v = from.filter(o => have.has(o.r.id) && (habit || o.won === strong)).sort((a, b) => strong ? a.p - b.p : b.p - a.p)
   const once = v.filter(o => !seen.has(o.r.id) && seen.add(o.r.id)), games = new Set(), spread = once.filter(o => !games.has(o.r.sid) && games.add(o.r.sid))
   return [...spread, ...once.filter(o => !spread.includes(o))].slice(0, n)
 }
 const watch = (o, text) => link(text ?? `${day(o.r.date)}, round ${o.r.n}`, `/?round=${o.r.id}&t=${Math.max(0, o.t - 4).toFixed(1)}&brief=${encodeURIComponent(back())}`)
 function point(x) {
   const li = el('li'), map = x.what.startsWith('map:'), strong = x.m > 0, where = x.wide ? ' on all maps' : ''
-  const [say, ...todo] = x.kind === 'habit' ? HABIT[x.what] : RESULT[map ? 'map' : x.what]
+  const [say] = x.kind === 'habit' ? HABIT[x.what] : RESULT[map ? 'map' : x.what]
   const h = el('h3'); h.append(link(x.kind === 'habit' ? `On ${side(x.s)}, they ${x.rate ? `${say} ${strong ? '' : 'only '}${pct(x.rate)} of the time` : say.startsWith('are ') ? `are never ${say.slice(4)}` : `never ${say}`}${where}` : `${strong ? 'Strong' : 'Weak'} in ${say}${['after_plant', 'retake'].includes(x.what) ? '' : `, on ${side(x.s)}`}${where}`, `/coach.html#team=${F.team}${x.wide ? '' : `&map=${F.map}`}&focus=${encodeURIComponent(x.key)}`))
   const fact = el('p', '', x.kind === 'habit' ? `Other teams: ${pct(x.peers)} of the time.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`)
-  const drill = el('p', 'drill'); drill.append(el('b', '', 'Practise '), todo[strong ? 0 : 1])
+  const todo = el('p', 'drill'); todo.append(el('b', '', 'Practise: '), drill(x.what, x.m))
   const ev = el('p', 'ev'); ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, not proven'), `${x.n} rounds, ${x.c} matches, 95% range ${signed(x.m - x.half)} to ${signed(x.m + x.half)}`)
-  const see = proof(x); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. When they did: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
-  return add(li, h, fact, drill, ev)
+  const see = proof(x); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. Typical rounds: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
+  return add(li, h, fact, todo, ev)
 }
 function points(F) {
   const use = (f, wide) => { const found = findings(gather(D, f)); return { tried: found.tried, list: found.list.filter(x => x.kind === 'habit' ? HABIT[x.what] : RESULT[x.what.split(':')[0]]).map(x => ({ ...x, wide })) } }
   const here = use({ team: F.team, map: F.map }), all = mapsOf(F.team).length > 1 ? use({ team: F.team }, true) : { tried: 0, list: [] }
   const extra = all.list.filter(x => x.solid && !x.what.startsWith('map:') && !here.list.some(y => y.key === x.key))
-  const tried = here.tried + all.tried, solid = here.list.filter(x => x.solid), top = [...solid, ...extra, ...here.list.filter(x => !x.solid)].slice(0, 3)
+  const tried = here.tried + all.tried, solid = here.list.filter(x => x.solid), top = [...solid, ...extra, ...here.list.filter(x => !x.solid)].filter((x, i, all) => !x.what.startsWith('dry_') || i === all.findIndex(y => y.what.startsWith('dry_'))).slice(0, 3) // one point about abilities in first fights is enough
   const box = el('section', 'points'), sure = top.filter(x => x.solid).length
   box.append(el('h2', '', top.length ? (sure ? 'Plan for this' : 'Nothing solid yet, only leads') : 'Nothing stands out from chance'))
   if (!sure) box.append(el('p', 'aside', top.length ? `None of the ${tried} things checked passes the test for chance. Look at the rounds before you change a plan.` : `${tried ? `None of the ${tried} things checked differs clearly from chance` : 'There are too few rounds to test anything'}. Play your own game, and use the positions below as a picture of what they did.`))
@@ -99,11 +100,11 @@ function positions(s) {
   const p = plan(`Where they use abilities and the Operator on ${side(s)}`), ul = el('ul'), mark = (at, c, n) => { const e = put(el('s', c, n), ...at); e.style.width = 1000 / M().size[0] + '%'; e.style.height = 1000 / M().size[1] + '%'; p.append(e) }
   const casts = (utility?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s).sort((a, b) => b.rounds - a.rounds), cells = new Map()
   for (const g of casts) { const k = [g.agent, g.ability, g.origin].join(); cells.has(k) ? cells.get(k).push(g) : cells.set(k, [g]) }
-  const spots = []
-  for (const gs of [...cells.values()].slice(0, 3)) { const g = gs[0]; let i = spots.indexOf(String(g.origin)); if (i < 0) { i = spots.push(String(g.origin)) - 1; mark(g.origin, 'cast', 'abc'[i]) }
-    ul.append(add(el('li'), el('b', '', 'abc'[i]), `${nice(g.agent)}, ${nice(g.ability).toLowerCase()}, from here ${gs.map(x => `at ${x.start} to ${x.start + 10} s in ${x.rounds} rounds`).sort().join(' and ')}`)) }
+  const spots = new Map(), when = gs => gs.map(x => `at ${x.start} to ${x.start + 10} s in ${x.rounds} rounds`).sort().join(' and ')
+  for (const gs of [...cells.values()].slice(0, 3)) { const k = String(gs[0].origin); if (!spots.has(k)) spots.set(k, { at: gs[0].origin, say: [] }); spots.get(k).say.push(`${nice(gs[0].agent)}, ${nice(gs[0].ability).toLowerCase()}, ${when(gs)}`) }
+  let i = 0; for (const { at, say } of spots.values()) { const n = 'abc'[i++]; mark(at, 'cast', n); ul.append(add(el('li'), el('b', '', n), 'From here: ' + say.join('; '))) }
   const holders = (operator?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s && g.score === 'all' && g.player && g.rates.equipped?.yes >= 5).sort((a, b) => b.rates.equipped.yes - a.rates.equipped.yes).slice(0, 2)
-  for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : ''}`); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
+  for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f && f.high - f.low <= .3 ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : f ? '. Too few fights to rate' : ''}. `); if (g === holders[0]) li.append(add(el('span', 'drill'), el('b', '', 'Practise: '), OPERATOR[s])); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
   if (!ul.children.length) ul.append(el('li', 'aside', utility && operator ? 'No repeated ability spot or Operator holder with enough rounds.' : 'Ability and Operator profiles are not built yet.'))
   return add(el('div', 'where'), p, ul)
 }
@@ -122,7 +123,7 @@ function draw() {
   try { area.value = localStorage.getItem(key) ?? '' } catch { /* private window */ }
   const paper = el('div', 'paper'), copy = () => { paper.textContent = area.value }; copy(); area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
-  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Boxes show where an ability was used from, not where it landed, and where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
+  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))

@@ -83,7 +83,7 @@ async function review(id) {
 
   function round(r) {
     pick = r; $('#which').value = r.id; document.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === r.id))
-    $('#hr').textContent = `${place(r)}: ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`; $('#rsub').textContent = `${M.teams[us]} ${us === r.att ? 'attack' : 'defend'}. The line is their chance to win the round.${r.seen?.site === undefined ? '' : r.seen.known ? ` From the attackers' positions, the plant area was clear by ${clock(r.seen.known)}, ${Math.round(r.seen.plant - r.seen.known)} s before the spike went down.` : ' The attackers hid the plant area until the end.'}`
+    $('#hr').textContent = `${place(r)}: ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`; $('#rsub').textContent = `${M.teams[us]} ${us === r.att ? 'attack' : 'defend'}. The line is their chance to win the round.${r.seen?.site === undefined ? '' : r.seen.known ? ` From the attackers' positions, the plant area was clear by ${clock(r.seen.known)}, ${Math.round(r.seen.plant - r.seen.known)} s before the spike went down.` : ' The plant area could not be read before the plant.'}`
     const W = 600, H = 170, L = 34, X = t => L + t / r.end * (W - L - 8), Y = p => 8 + (1 - p) * (H - 30), g = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Chance to win over the round, ending ${r.winner === us ? 'won' : 'lost'}` })
     g.setAttribute('preserveAspectRatio', 'xMidYMid meet')
     for (const p of [0, .5, 1]) g.append(svg('line', { x1: L, x2: W - 8, y1: Y(p), y2: Y(p), stroke: '#ffffff22' }), svg('text', { x: L - 6, y: Y(p) + 4, 'text-anchor': 'end' }, pct(p)))
@@ -96,7 +96,8 @@ async function review(id) {
 
   function draw() {
     $('#title').textContent = `${M.teams[us]} ${wins(us)}\u2060–\u2060${wins(them())} ${M.teams[them()]}`; document.title = `${M.teams[us]} vs ${M.teams[them()]}: match review`
-    $('#scope').textContent = `${M.date}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.known ? '' : ' At least one team is new to the model, so both start as equals.'}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
+    $('#scope').textContent = `${M.date}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
+    $('#model').textContent = M.known ? '' : 'At least one team is new to the model, so both start the match as equals.'
     $('#teams').replaceChildren(...T.map(t => { const b = el('button', '', M.teams[t]); b.type = 'button'; b.setAttribute('aria-pressed', t === us); b.onclick = () => { us = t; draw() }; return b }))
     $('#strip').replaceChildren(...M.games.map(g => { const d = el('div', 'map'), c = el('div', 'cols'), n = el('div', 'nums'), R = M.rounds.filter(r => r.game === g.id); d.style.width = `${R.length * 19}px`
       for (const r of R) { const b = el('button'), i = el('i'); b.type = 'button'; b.dataset.id = r.id; b.title = `Round ${r.n}: ${M.teams[r.winner]}, lowest chance ${pct(r.low[0])}`; b.setAttribute('aria-label', b.title); i.style.setProperty('--c', color(r.winner)); i.style.height = Math.max(6, (1 - r.low[0]) * 100) + '%'; b.append(i); b.onclick = () => round(r); c.append(b); n.append(el('span', '', r.n % 3 === 1 ? r.n : '')) }
@@ -104,7 +105,7 @@ async function review(id) {
     const k = el('div', 'key'); for (const t of [us, them()]) { const s = el('span'), i = el('i'); i.style.setProperty('--c', color(t)); s.append(i, `${M.teams[t]} win`); k.append(s) } $('#strip').append(k); k.style.flexBasis = '100%'
     // lost from a strong spot: the highest chance the loser had and when it slipped
     const lost = M.rounds.filter(r => r.winner !== us && 1 - r.low[0] >= .75).sort((a, b) => a.low[0] - b.low[0])
-    $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && e.kind === 'kill' && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
+    $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
     const turns = M.rounds.flatMap(r => r.steps.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
     const decided = []
     $('#turns').replaceChildren(...turns.map(([r, e]) => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${place(r)}, ${clock(e.t)}`)))

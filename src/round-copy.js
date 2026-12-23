@@ -1,4 +1,5 @@
 // The words of the opening note, written from the season's own finding. Nothing here adds a number of its own.
+import { drill } from './advice.js'
 import { nice, side } from './util.js'
 import { name } from './words.js'
 
@@ -27,6 +28,7 @@ export function finding(H) {
   const said = map ? `win ${m} ${s} rounds than expected on ${map}` : SAY[H.what]?.(m, s) ?? `win ${m} ${s} rounds than expected: ${name(H.what).toLowerCase()}`
   const even = map ? `win ${s} rounds on ${map}` : EVEN[H.what]?.(s) ?? `win ${s} rounds (${name(H.what).toLowerCase()})`
   return {
+    drill: clear ? drill(H.what, H.gain) : null,
     title: clear ? `${H.team} ${said}` : `${H.team} ${even} about as often as expected`,
     won: Math.round(H.won * 100) + '%', odds: Math.round(H.odds * 100) + '%',
     proof: [`${points(H.gain)} wins per 100 rounds, 95% range ${points(H.gain - H.half)} to ${points(H.gain + H.half)}`, `${H.rounds.toLocaleString('en')} rounds, ${H.matches} matches`]

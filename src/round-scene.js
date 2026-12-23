@@ -90,6 +90,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   }
 
   const kills = R.events.filter(e => e.kind === 'kill'), plant = R.events.find(e => e.kind === 'plant'), defuse = R.events.find(e => e.kind === 'defuse')
+  for (const e of R.events) if (e.kind === 'explode') e.apos ??= R.events.find(x => x.kind === 'plant')?.apos // it goes off where it was planted
   const beats = R.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind) && (e.apos || e.bpos))
   const acts = R.events.filter(e => beats.includes(e) || e.kind === 'ability' && e.cast)
   const shots = R.events.filter(e => (e.kind === 'damage' || e.kind === 'kill') && e.apos && e.bpos)

@@ -91,3 +91,4 @@ body:not(.intro) #intro{display:none}
 @media(max-height:600px){.men img{height:30px}#graph{height:44px}#left,#impact,#about{bottom:92px}.beat>p{display:none}#intro{padding:12px 22px;max-height:calc(100vh - 44px);top:calc(50% + 14px);overflow:auto}#card small{display:none}#card .stop{margin-top:4px}#now{display:none}#intro nav{margin-top:8px}#intro h1{font-size:1.5rem;margin:8px 0;min-height:0}}
 @media(max-height:600px) and (max-width:1240px){#left,#impact,#about{bottom:142px}}
 @media(prefers-reduced-motion:reduce){.beat{animation:none}#view,#load{transition:none}}
+#drill{color:var(--on,#1b2426);font-weight:650;margin-top:12px}#drill b{font-weight:850;color:#b9400f}
