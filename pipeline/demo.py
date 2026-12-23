@@ -2,6 +2,8 @@
 import json
 import random
 import struct
+from datetime import date as calendar, timedelta
+import utility
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -15,10 +17,10 @@ import intake
 from rating import ROLE
 
 ROOT = Path(__file__).resolve().parents[1] / 'demo'
-TEAMS = {'79':'Demo Ember', '80':'Demo Tidal', '81':'Demo Kite'}
+TEAMS = {'79':'Demo Ember', '80':'Demo Tidal', '81':'Demo Kite','82':'Demo Birch','83':'Demo Halo','84':'Demo Orbit'}
 SITES = [[16,-18],[16,18]]
 AGENTS = ['jett','omen','sova','sage','cypher']
-NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft'.split()
+NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft Pine Fern Moss Leaf Oak Dawn Beamlet Dusk Luna Nova Axis Flux Comet Ring Zenith'.split()
 
 
 def save(path, data):
@@ -26,13 +28,19 @@ def save(path, data):
     path.write_bytes(json.dumps(data, separators=(',', ':'), allow_nan=False).encode())
 
 
-def arena(root):
+def arena(root,name,variant):
     # Two long lanes, a central spine and recessed cover around the sites.
     boxes = [(-40,-40,40,-38),(-40,38,40,40),(-40,-38,-38,38),(38,-38,40,38),
              (-6,-28,6,-10),(-6,-4,6,14),(-6,20,6,32)]
     for x in [-31,-11,8,28]:
         for z in [-29,-10,9,24]:
             boxes.append((x,z,x+3,z+6))
+    if variant==1:
+        boxes = boxes[:4]+[(-8,-34,8,-25),(-4,-18,4,4),(-8,12,8,24),
+                           (-35,-10,-26,6),(26,-10,35,6),(-32,16,-27,28),(27,16,32,28)]
+    elif variant==2:
+        boxes = boxes[:4]+[(x,z,x+6,z+6) for x in (-35,-11,5,29) for z in (-28,-6,18)]
+        boxes.extend([(-5,-34,5,-8),(-5,8,5,34)])
     plan = Image.new('RGBA',(480,480),'#455350')
     draw = ImageDraw.Draw(plan)
     tops = Image.new('L',(80,80))
@@ -62,36 +70,42 @@ def arena(root):
         idx = key.endswith('Idx')
         buffers[key] = dict(off=len(blob),n=len(values),type='u' if idx else 'f')
         blob.extend(struct.pack('<'+str(len(values))+('I' if idx else 'f'),*values))
-    save(root/'relay.mesh.json', dict(size=[80,80],table=-.1,sun=[.4,.8,.4],buffers=buffers,
+    save(root/f'{name}.mesh.json', dict(size=[80,80],table=-.1,sun=[.4,.8,.4],buffers=buffers,
                                       tops=dict(rows=80,cols=80,cell=1,low=0,step=1)))
-    (root/'relay.mesh.bin').write_bytes(blob)
-    (root/'relay.tops.bin').write_bytes(tops.tobytes())
-    save(root/'relay.sites.json',[[y,-x] for x,y in SITES])
-    plan.save(root/'relay.plan.png')
-    Image.new('RGB',(80,80),(190,225,200)).save(root/'relay.light.png')
+    (root/f'{name}.mesh.bin').write_bytes(blob)
+    (root/f'{name}.tops.bin').write_bytes(tops.tobytes())
+    save(root/f'{name}.sites.json',[[y,-x] for x,y in SITES])
+    plan.save(root/f'{name}.plan.png')
+    Image.new('RGB',(80,80),(190,225,200)).save(root/f'{name}.light.png')
 
 
 class DemoOdds:
     kind = 'Demo rule'
     def many(self, states, elo=0):
-        return [s.get('final',max(.04,min(.96,.54+.04*(s['att']-s['def'])+.07*(s['plant'] is not None)))) for s in states]
+        return [s.get('final',max(.04,min(.96,.54+.04*(s['att']-s['def'])+.065*(s['plant'] is not None)))) for s in states]
 
 
-def fixture(rng, game, n, att, defense, won, site, fast):
+def fixture(rng, game, n, att, defense, won, site, fast, arena_name='relay', varied=False):
     players, tracks, snaps, events = {}, {}, [], []
     lane = SITES[site][1]
     for team in (att,defense):
         for i,agent in enumerate(AGENTS):
             p = team+str(i)
-            item = 'classic' if n in (1,13) else 'operator' if i==0 and n%3 else 'vandal'
+            item = 'classic' if n in (1,13) else 'operator' if i==0 and n%(5 if team in ('80','84') else 3) else 'vandal'
             players[p] = dict(team=team,name=NAMES[(int(team)-79)*5+i],agent=agent,
                               items=[item],armor=0 if item=='classic' else 50,
                               loadout={'classic':800,'operator':5700,'vandal':3900}[item])
             start,finish = (-32,16) if team==att else (32,23)
             reach = (18 if fast else 32) if team==att else 10
             y = lane+2*(i-2)
+            if varied:
+                formation = random.Random(f'{game}-{n}-{p}')
+                if i!=2 or team!=att:
+                    finish += formation.randrange(-3,4)
+                    y += formation.choice([-.5,0,.5])
+                start += formation.randrange(-3,4)
             tracks[p] = [[0,y,0,-start],[reach,y,0,-finish],[43,y,0,-finish],[53,y,0,-finish+3]]
-            for t in range(0,85,2):
+            for t in range(0,101,2):
                 x = start+(finish-start)*min(t/reach,1)-3*max(0,min(1,(t-43)/10))
                 snaps.append((t,p,round(100*x),100*y))
     start = dict(t=0,plant=None)
@@ -119,40 +133,74 @@ def fixture(rng, game, n, att, defense, won, site, fast):
 
     a,b = [[team+str(i) for i in range(5)] for team in (att,defense)]
     t = 24 if fast else 34
+    if varied:
+        # Rotate point players so an equipped sniper can survive the round.
+        if rng.random()<.65:
+            a[0],a[4] = a[4],a[0]
+        if rng.random()<.65:
+            b[0],b[4] = b[4],b[0]
+        if att in ('79','81','83') or rng.random()<.3:
+            event(t-6,'ability',att+'2',ability='recon-bolt')
+        if defense in ('80','82','84') or rng.random()<.25:
+            event(t-6,'ability',defense+'3',ability='slow-orb')
     if fast or rng.random()<.4:
-        event(t-4,'ability',a[1],ability='dark-cover',cast=[1600 if fast else 1300,(lane-2)*100,0],view=[1,0,0])
+        event(t-4,'ability',a[1],ability='dark-cover')
+    if varied and att in ('81','84'):
+        event(t-2,'ability',att+'1',ability='paranoia')
+    for e in events:
+        e.update(cast=[*e['apos'],0],view=[1 if e['actor'].startswith(att) else -1,0,0])
     if rng.random()<(.58 if won else .45):
         event(t,'kill',a[0],b[0])
         event(t+2,'kill',b[1],a[0])
     else:
         event(t,'kill',b[0],a[0])
         event(t+2,'kill',a[1],b[0])
-    event(40,'plant',a[2])
-    event(50,'kill',a[1],b[1])
-    event(54,'kill',a[3],b[2])
-    for j,victim in enumerate([1,3,4]):
-        event(58+4*j,'kill',b[4],a[victim])
-    event(72,'kill',a[2],b[3])
-    if not won:
-        event(76,'kill',b[4],a[2])
-    event(84,'explode' if won else 'defuse',None if won else b[4])
-    win = dict(t=84,type='bombExploded' if won else 'bombDefused',team=att if won else defense)
-    return dict(game=game,series=game,n=n,map='relay',att=att,att_won=won,win=win,start=start,
+    if varied and rng.random()<(.48 if att=='82' else .28):
+        if not won and rng.random()<.4:
+            end,how = 100,'timeExpired'
+            event(100,'timeout')
+        else:
+            killers,victims = (a,b) if won else (b,a)
+            for j in range(1,5):
+                event(38+4*j,'kill',killers[1+j%4],victims[j])
+            end,how = 54,'opponentEliminated'
+        events[-1]['after']['final'] = int(won)
+    else:
+        event(40,'plant',a[2])
+        event(50,'kill',a[1],b[1])
+        event(54,'kill',a[3],b[2])
+        for j,victim in enumerate([1,3,4]):
+            event(58+4*j,'kill',b[4],a[victim])
+        event(72,'kill',a[2],b[3])
+        if not won:
+            event(76,'kill',b[4],a[2])
+        end,how = 84,'bombExploded' if won else 'bombDefused'
+        event(end,'explode' if won else 'defuse',None if won else b[4])
+    win = dict(t=end,type=how,team=att if won else defense)
+    return dict(game=game,series=game,n=n,map=arena_name,att=att,att_won=won,win=win,start=start,
                 players=players,events=events,snaps=snaps,t0=(n-1)*115,**{'def':defense}),tracks
 
 
 def generate(root=ROOT):
     rng = random.Random(711)
     root.mkdir(parents=True,exist_ok=True)
-    arena(root)
+    arenas = ('relay','quarry','spire')
+    for variant,name in enumerate(arenas):
+        arena(root,name,variant)
     maps = dict(relay=dict(cx=0,cy=0,size=[80,80],sites=SITES,spread=0,
                            openings=[[[x,y+2*i] for i in range(-2,3)] for x in (16,-2) for _,y in SITES]))
+    maps = {name:maps['relay'] for name in arenas}
     season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
     uses, ops = [], []
-    for k in range(24):
-        game,date = f'demo{k:04}',f'2026-01-{k+1:02}'
-        pair = [('79','80'),('81','79'),('80','81')][k%3]
+    rotation = list(TEAMS)
+    schedule = []
+    for week in range(16):
+        schedule.extend((rotation[j],rotation[-1-j]) for j in range(3))
+        rotation = rotation[:1]+rotation[-1:]+rotation[1:-1]
+    for k,pair in enumerate(schedule):
+        arena_name = arenas[k//3%3]
+        game,date = f'demo{k:04}',str(calendar(2026,1,1)+timedelta(days=k))
         teams = {p:TEAMS[p] for p in pair}
         raw = []
         score, rounds, habits = Counter(), [], defaultdict(list)
@@ -160,13 +208,15 @@ def generate(root=ROOT):
             n = len(rounds)+1
             att,defense = pair if n<=12 or (n>24 and n%2) else pair[::-1]
             won = rng.random() < (.48 if defense=='79' else .58)
-            fast = att=='79' or rng.random()<.25
-            site = 0 if att=='79' else rng.randrange(2)
-            r,tracks = fixture(rng,game,n,att,defense,won,site,fast)
+            fast = att=='79' or rng.random()<{'80':.05,'81':.75,'82':.12,'83':.35,'84':.55}[att]
+            site = 0 if att=='79' else int(rng.random()<{'80':.9,'81':.5,'82':.25,'83':.86,'84':.12}[att])
+            r,tracks = fixture(rng,game,n,att,defense,won,site,fast,arena_name,True)
             raw.append(r)
             uses.extend(profiles.casts(r,odds,{}))
             score[r['win']['team']] += 1
-            seen = dict(open=site+2*int(not fast),site=site,plant=40,known=None)
+            seen = dict(open=site+2*int(not fast))
+            if r['win']['type'].startswith('bomb'):
+                seen.update(site=site,plant=40,known=None)
             def observations(r):
                 return decisions.scan(r)+[('att','rush',fast,r['start'],20,None,None)],seen
             row, = coach.rows_of(game,{},[r],odds,observations)
@@ -184,23 +234,25 @@ def generate(root=ROOT):
                         x,y = e[field][:2]
                         e[field] = [y/100,0,-x/100]
                 if 'cast' in e:
-                    e.update(view=[0,0,-1],family='smoke',to=[e['cast'][0],0,-23],how='demo',path=[e['cast'],[e['cast'][0],0,-23]])
-            data = dict(demo=True,home='79' if '79' in pair else pair[0],series=game,map='relay',round=n,date=date,patch='demo',teams=teams,
-                        winner=r['win']['team'],how=r['win']['type'],end=84,model=odds.kind,p0=p0,
+                    direction = -e['view'][0]
+                    to = [e['cast'][0],0,-23 if direction<0 else -16]
+                    e.update(view=[0,0,direction],family=utility.KIND[e['ability']],to=to,how='demo',path=[e['cast'],to])
+            data = dict(demo=True,home='79' if '79' in pair else pair[0],series=game,map=arena_name,round=n,date=date,patch='demo',teams=teams,
+                        winner=r['win']['team'],how=r['win']['type'],end=r['win']['t'],model=odds.kind,p0=p0,
                         clock=round(clock,4),curve=export_round.curve(r,odds,0),events=ev,tracks=tracks,
                         players={p:dict(v,role=ROLE[v['agent']],rating=None,swing={a:round(b,4) for a,b in swing[p].items()})
                                  for p,v in r['players'].items()},att=att,**{'def':defense})
-            rounds.append(dict(intake.moments(r,data,swing),seen=seen,open=k==0 or n==1))
-            if k==0 or n==1:
+            rounds.append(dict(intake.moments(r,data,swing),seen=seen,open=k in (0,3,6) or n==1))
+            if k in (0,3,6) or n==1:
                 save(root/'rounds'/f'{key}.json',data)
                 if not ids:
                     save(root/'round.json',data)
                 ids.append(key)
         ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
-        index.append(dict(id=game,teams=list(teams.values()),date=date,maps=['relay'],rounds=n))
+        index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[arena_name],rounds=n))
         save(root/'matches'/f'{game}.json',dict(id=game,home='79' if '79' in pair else pair[0],teams=teams,date=date,known=False,whole=True,demo=True,
-             games=[dict(id=game,map='relay',n=1,score=score)],players=names,abilities=True,rounds=rounds,
+             games=[dict(id=game,map=arena_name,n=1,score=score)],players=names,abilities=any(e['kind']=='ability' for r in raw for e in r['events']),rounds=rounds,
              habits=[dict(team=p,what=w,side=s,yes=sum(x[0] for x in vals),n=len(vals),usual=0,
                           where=[[key,t] for f,key,t in vals if f]) for (p,w,s),vals in habits.items()]))
     # Leave the reviewed team out of its own reference group.
