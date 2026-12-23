@@ -57,3 +57,9 @@ Demo reports, replays, coach and headline include home (preferred team ID, e.g. 
 
 ### Demo coverage
 The seed builds 54 matches featuring six fictional teams on Relay, Quarry and Spire. Ember rushes the left site. Tidal usually waits and favors the right. Kite often rushes behind recon. Birch often finishes without a plant. Halo favors the right and Orbit the left. These are scripted exhibition tendencies. Each map has a full replay match. Other matches include the opening pistol round, equipment examples from both halves when available, and a different finish where possible. Use rounds/index.json or the round's open flag to enable links.
+
+### How to interpret team strength
+Each season fold rebuilds its training ratings without updating them from any excluded match. The prediction for a held-out match uses only that team's prior results at match start. The model can train on other matches from later dates, so these are retrospective scouting estimates. The separate player leaderboard sets the strength difference to zero to compare players on a common basis. Rebuild the season model after upgrading.
+
+### Upload readiness
+GET /api/ready returns HTTP 200 with {"ok":true} when the local model, ratings and game metadata files exist and both output paths pass the OneDrive check. Otherwise it returns HTTP 503 with ok=false and an error message. The file endpoint rejects uploads before saving them in that state. Readiness checks file presence only. Keep licensed inputs and outputs outside all sync folders.

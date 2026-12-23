@@ -78,7 +78,7 @@ def main():
     if real:
         if not (ingest.DATA/'meta/games.csv').exists():
             raise SystemExit('Missing STL_DATA_DIR/meta/games.csv')
-        if any(p.lower()=='onedrive' or p.lower().startswith('onedrive -') for p in root.resolve().parts):
+        if ingest.in_onedrive(root):
             raise SystemExit('Set SWING_OUTPUT_DIR to a local folder outside OneDrive')
         for p in sorted(ingest.DATA.rglob('*')):
             if p.is_file():
