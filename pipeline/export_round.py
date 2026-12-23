@@ -90,7 +90,13 @@ def curve(r, odds, elo):
     end = r["win"]["t"]
     grid = [i * 0.5 for i in range(int(end * 2) + 1)]
     sts = [{**changes[bisect_right(times, t) - 1][1], "t": t} for t in grid]
-    return [[t, round(float(v), 4)] for t, v in zip(grid, odds.many(sts, elo))]
+    points = [[t, round(float(v), 4)] for t, v in zip(grid, odds.many(sts, elo))]
+    # The final clock tick may fall between two samples, including on a timeout.
+    if grid[-1] < end:
+        points.append([end, float(r["att_won"])])
+    else:
+        points[-1][1] = float(r["att_won"])
+    return points
 
 
 def setups(r):

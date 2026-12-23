@@ -129,6 +129,15 @@ def ece(y, p, w, bins=15):
     return float(out)
 
 
+SIGNS = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
+
+
+def tree(leaves=15, lr=.08, iters=150):
+    return HistGradientBoostingClassifier(
+        learning_rate=lr, max_iter=iters, max_leaf_nodes=leaves, min_samples_leaf=200,
+        l2_regularization=5., monotonic_cst=SIGNS, early_stopping=False, random_state=7)
+
+
 def crossfit(sids, X, y, weights):
     """A fixed estimator avoids selecting a model on the held-out outcomes."""
     unique, inverse = np.unique(sids, return_inverse=True)
@@ -139,9 +148,13 @@ def crossfit(sids, X, y, weights):
     models, predicted = [], np.empty(len(y))
     for i in range(count):
         train = folds != i
-        model = Table().fit(X[train], y[train], weights[train])
+        if len(unique)>=10 and train.sum()>=400 and np.unique(y[train]).size==2:
+            model = tree().fit(X[train], y[train], sample_weight=weights[train])
+            predicted[~train] = monotone(model,X[~train])
+        else:
+            model = Table().fit(X[train], y[train], weights[train])
+            predicted[~train] = model.predict(X[~train])
         models.append(model)
-        predicted[~train] = model.predict(X[~train])
     return ({str(s): models[i % count] for i,s in enumerate(unique)}, predicted)
 
 
@@ -164,10 +177,18 @@ def main():
     y, w = np.array([r[3] for r in rows]), np.array([r[4] for r in rows])
     X = np.array([r[5] for r in rows], dtype=float)
     held, pred = crossfit(sid, X, y, w)
-    summary = accuracy(sid, y, pred, w, "out-of-fold table")
+    kinds = {"table" if isinstance(m, Table) else "trees" for m in held.values()}
+    summary = accuracy(sid, y, pred, w, "out-of-fold " + " + ".join(sorted(kinds)))
     target = ingest.ROOT / "public" / "data" / "accuracy.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(summary), encoding="utf-8")
+    # The separate upload-model validation cannot split very small seasons.
+    if kinds == {"table"}:
+        model = Table().fit(X,y,w)
+        MODEL.parent.mkdir(parents=True, exist_ok=True)
+        MODEL.write_bytes(pickle.dumps(dict(held=held,kind="table",trees=None,cal=None,table=model)))
+        REPORT.write_text(json.dumps(dict(shipped="table",season=summary)),encoding="utf-8")
+        return
     present = np.unique(k)
     c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
     tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
@@ -177,13 +198,11 @@ def main():
     logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
     logit.fit(X[tr], y[tr], logisticregression__sample_weight=w[tr])
     # More attackers, health, money or strength can never lower the attackers' chance.
-    signs = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
     best = None
     for leaves in (7, 15, 31):
         for lr in (0.03, 0.08):
             for iters in (150, 300, 600):
-                clf = HistGradientBoostingClassifier(learning_rate=lr, max_iter=iters, max_leaf_nodes=leaves, min_samples_leaf=200,
-                                                     l2_regularization=5.0, monotonic_cst=signs, early_stopping=False, random_state=7)
+                clf = tree(leaves,lr,iters)
                 clf.fit(X[tr], y[tr], sample_weight=w[tr])
                 score = np.average(logloss(y[va], monotone(clf, X[va])), weights=w[va])
                 if best is None or score < best[0]:
@@ -244,11 +263,17 @@ class Odds:
     def __init__(self, sid=None, *, upload=False):
         m = saved()
         if sid is not None and (not upload or str(sid) in m["held"]):
-            self.kind, self.table = "table", m["held"][str(sid)]
+            model = m["held"][str(sid)]
+            if isinstance(model, Table):
+                self.kind, self.table = "table", model
+            else:
+                self.kind, self.trees, self.cal = "trees", model, None
             return
         self.kind, self.trees, self.cal, self.table = m["kind"], m["trees"], m["cal"], m["table"]
 
     def many(self, sts, elo=0.0):
+        if not len(sts):
+            return np.empty(0)
         X = np.array([features(s, elo) for s in sts], dtype=float)
         p = self.table.predict(X) if self.kind == "table" else monotone(self.trees, X)
         if self.kind == "trees" and self.cal is not None:

@@ -158,6 +158,25 @@ def plans():
     headline(D)
 
 
+def habit_error(se, yes, n, peers, baseline):
+    """Mirror stats.js. Peer rows are aggregated by map and match."""
+    near = (yes+1)/(n+2)
+    floor = np.sqrt(near*(1-near)/n)
+    by_match = defaultdict(lambda: np.zeros(2))
+    for (sid,arena), (hits,count) in peers.items():
+        if count:
+            by_match[sid] += (hits-count*baseline(arena),count)
+    other = 0.
+    if len(by_match)==1:
+        return np.inf
+    if by_match:
+        sums,counts = np.asarray(list(by_match.values())).T
+        m = len(sums)
+        residual = sums-counts*sums.sum()/counts.sum()
+        other = np.linalg.norm(residual)*np.sqrt(m/(m-1))/counts.sum()
+    return np.hypot(max(se,floor),other)
+
+
 def headline(D, destination=None):
     """Match coach.js's unfiltered family of situations, maps and habits."""
     from collections import defaultdict
@@ -173,6 +192,10 @@ def headline(D, destination=None):
                 for arena in (r["map"],"*"):
                     for owner in (team,None):
                         totals[owner,what,side,arena] += (flag,1)
+    by_key = defaultdict(dict)
+    for (team,what,side), rows in groups.items():
+        if rows[0][2] is not None:
+            by_key[what,side][team] = rows
     tests = defaultdict(list)
     for (team,what,side), rows in groups.items():
         sid, maps, flag, odds, won = map(np.asarray,zip(*rows))
@@ -188,6 +211,13 @@ def headline(D, destination=None):
                         return a/max(n,1)
             won,odds = flag,np.array([baseline(m) for m in maps])
         m,se = mean(won-odds,sid)
+        if habit:
+            peers = defaultdict(lambda: np.zeros(2))
+            for other,items in by_key[what,side].items():
+                if other!=team:
+                    for match,arena,hit,*_ in items:
+                        peers[match,arena] += (hit,1)
+            se = habit_error(se,won.sum(),len(rows),peers,baseline)
         half = (1.96+2.4/(c-2))*se
         p = erfc(abs(m)*1.96/(half*sqrt(2))) if half else 1.
         result = dict(home=team,team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,

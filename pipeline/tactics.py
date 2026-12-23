@@ -13,7 +13,8 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 import ingest
-from decisions import Where, gaps
+from bisect import bisect_right
+from decisions import Where, gaps, life_changes
 
 D = ingest.ROOT / ".derived"
 TIMES = (10, 15, 20, 25, 30, 40)
@@ -30,10 +31,7 @@ def facts(r):
     side = {p: v["team"] == r["att"] for p, v in P.items()}
     A, B = sorted(p for p in P if side[p]), sorted(p for p in P if not side[p])
     ev, end = r["events"], r["win"]["t"]
-    fell = {}
-    for e in ev:
-        if e["kind"] in ("kill", "selfkill", "teamkill") and e.get("target") in P:
-            fell.setdefault(e["target"], e["t"])
+    changes = life_changes(ev)
     plant = next((e for e in ev if e["kind"] == "plant" and e.get("actor") in P), None)
     spot = w.at(plant["actor"], plant["t"]) if plant else None
     stop = min(end, plant["t"] if plant else end)
@@ -41,7 +39,7 @@ def facts(r):
     def at(ids, t):
         out = np.full((5, 2), np.nan)
         for i, p in enumerate(ids[:5]):
-            if fell.get(p, 1e9) > t and (x := w.at(p, t)) is not None:
+            if bisect_right(changes[p], t) % 2 == 0 and (x := w.at(p, t)) is not None:
                 out[i] = x
         return out
 

@@ -183,6 +183,9 @@ def moments(r, data, swing):
     win, s = r["win"]["team"], 1 if r["win"]["team"] == r["att"] else -1
     of = lambda p: p if s > 0 else 1 - p
     ev = [e for e in data["events"] if e["kind"] in ("kill", "plant", "defuse", "explode")]
+    curve = data["curve"][::2]
+    if curve[-1][0] != data["curve"][-1][0]:
+        curve.append(data["curve"][-1])
     low = min([(of(data["p0"]), 0.0)] + [(of(e["p"]), e["t"]) for e in data["events"] if "p" in e and e["kind"] not in ("defuse", "explode")])
     steps = [{"t": e["t"], "kind": e["kind"], "who": e.get("actor"), "on": e.get("target"), "with": e.get("weapon"), "d": round(e["d"], 3), "p": round(e["p"], 3)} for e in ev]
     count = {p: [0, 0, 0] for p in r["players"]}
@@ -194,7 +197,7 @@ def moments(r, data, swing):
                 if x in count and x != e["actor"]:
                     count[x][2] += 1
     return {"id": f'{r["game"][:8]}_{r["n"]}', "game": r["game"], "map": r["map"], "n": r["n"], "att": r["att"], "def": r["def"], "winner": win, "how": r["win"]["type"], "end": r["win"]["t"], "t0": r["t0"],
-            "low": [round(low[0], 3), low[1]], "curve": [[t, round(p, 3)] for t, p in data["curve"][::2]], "steps": steps, "count": count,
+            "low": [round(low[0], 3), low[1]], "curve": [[t, round(p, 3)] for t, p in curve], "steps": steps, "count": count,
             "swing": {p: {k: round(v, 4) for k, v in x.items()} for p, x in swing.items()}}
 
 

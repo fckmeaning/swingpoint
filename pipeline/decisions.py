@@ -5,6 +5,7 @@ The price of a decision is learned from the whole league (Cloud9 is 2% of its ro
 Usage: python decisions.py build | price
 """
 import csv
+from bisect import bisect_right
 import json
 import pickle
 import sys
@@ -79,6 +80,19 @@ def largest(P):
     return int((gaps(P) <= FAR).sum(1).max() + 1)
 
 
+def life_changes(events):
+    """Intervals toggle on deaths and revivals, including a second death."""
+    changes = defaultdict(list)
+    for e in events:
+        if e["kind"] not in ("kill", "selfkill", "teamkill", "revive"):
+            continue
+        times = changes[e.get("target")]
+        dead = e["kind"] != "revive"
+        if bool(len(times) % 2) != dead:
+            times.append(e["t"])
+    return changes
+
+
 def scan(r):
     """(team side, decision, yes or no, state, time, place, player)"""
     P, w, out = r["players"], Where(r), []
@@ -88,7 +102,10 @@ def scan(r):
     dry = lambda s, t: not any(x == s and 0 <= t - u <= 8 for u, x in casts)
     place = lambda e, k: [round(v / 100, 2) for v in e[k]] if k in e else None
     state_at = lambda t: {**([r["start"]] + [e["after"] for e in ev if e["t"] <= t])[-1], "t": t}
-    living = lambda t: set(P) - {e["target"] for e in ev if e["kind"] in ("kill", "selfkill", "teamkill") and e["t"] <= t} | {e["target"] for e in ev if e["kind"] == "revive" and e["t"] <= t}
+    changes = life_changes(ev)
+
+    def living(t):
+        return {p for p in P if bisect_right(changes[p],t) % 2 == 0}
     foes = [e for e in ev if e["kind"] in ("kill", "damage") and e.get("actor") in side and e.get("target") in side and side[e["actor"]] != side[e["target"]]]
     plant = next((e for e in ev if e["kind"] == "plant" and e.get("actor") in side), None)
     end = r["win"]["t"]
