@@ -190,7 +190,8 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       if (key !== shownAlive) { for (const [id, m] of men) m.classList.toggle('dead', actors.get(id).dead); shownAlive = key }
       const b = at(beats.map(e => [e.t]), t)
       const done = b === beats.length - 1 && t >= Math.min(R.end - .3, Math.max(R.end - 3, beats[b]?.t ?? 0)) // the result is told when it happens, not after the last kill
-      if (b !== shownBeat || done !== over) { over = done; tell(b); shownBeat = b }
+      if (b !== shownBeat || done !== over) { over = done; tell(b); shownBeat = b
+        const loud = R.events.find(e => e.kind === 'explode' && e.t <= t), box = $('#spike'); box.hidden = !loud; if (loud) box.textContent = `The spike's detonation: ${signed(mine(1) > mine(0) ? loud.d : -loud.d)} for ${R.teams[us]}. It belongs to no single player.` }
       // table, best first
       const list = [...rows.keys()].map(id => { const G = gains.get(id), j = at(G, t); return [id, j < 0 ? 0 : G[j][1]] }).sort((a, z) => z[1] - a[1])
       list.forEach(([id, x], rank) => { const o = rows.get(id), s = signed(x)

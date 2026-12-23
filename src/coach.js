@@ -140,6 +140,8 @@ const vs = (r, s) => `${day(r.date, true)}, ${teamName(s === 'att' ? r.def : r.a
 const link = (r, t) => `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&back=${encodeURIComponent(location.hash.slice(1))}`
 
 // ---------- rounds that show it ----------
+// The odds on a card are those when the situation began, so they can differ from the lowest chance on the match page.
+const start = 'before the round', WHEN = { pistol: start, eco: start, versus_eco: start, full_buy: start, up_first: 'after the first kill', down_first: 'after the first kill', after_plant: 'when the spike was planted', retake: 'when the spike was planted', clutch: 'with one player left' }
 // Where five attackers stand at 20 s. The groups come from every pro round on the map, the pictures are real rounds.
 function drawOpenings(G) {
   const M = D.maps[shown], box = $('#opens'); if (!M?.openings?.length || F.side === 'def') { $('#ho').textContent = 'Attack openings'; box.replaceChildren(el('p', 'empty', F.side === 'def' ? 'Openings describe the attack. Choose both sides or attack to see them.' : 'No openings learned for this map.')); G.opens = []; return }
@@ -158,13 +160,13 @@ function drawRounds(G, sel) {
   let v, title
   if (sel) { const bad = sel.kind !== 'habit' && sel.m < 0; v = [...sel.v]; title = sel.yesOnly || sel.habit ? 'Rounds where it happened' : bad ? 'Rounds that got away' : 'Rounds won from the worst odds'
     if (!sel.habit) v = v.filter(x => x.won !== bad).sort((a, b) => bad ? b.p - a.p : a.p - b.p); else v.sort((a, b) => b.p - a.p || a.won - b.won).sort((a, b) => a.won - b.won) }
-  else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v).filter(x => x.won).sort((a, b) => a.p - b.p) }
+  else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v.map(o => ({ ...o, what: x.what }))).filter(x => x.won).sort((a, b) => a.p - b.p) }
   const seen = new Set(); v = v.filter(x => !seen.has(x.r.id) && seen.add(x.r.id)); v = [...v.filter(x => have.has(x.r.id)), ...v.filter(x => !have.has(x.r.id))]; const total = v.length // rounds you can open come first
   $('#hr').textContent = total ? `${title}: ${Math.min(8, total)} of ${total}` : 'No such rounds in these filters'
-  $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `from ${pct(x.p)}`)))
+  $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `${pct(x.p)} ${WHEN[x.what ?? sel?.what] ?? 'at that moment'}`)))
 }
 function roundCard(x, text) { const open = have.has(x.r.id), a = el(open ? 'a' : 'div', 'r', `${nice(x.r.map)}, round ${x.r.n}`); if (open) a.href = link(x.r, x.t); a.style.setProperty('--c', x.won ? 'var(--us)' : 'var(--lo)')
-  a.append(el('span', '', vs(x.r, x.s)), el('span', '', `${x.won ? 'Won' : 'Lost'}${text.startsWith('from') ? ' ' : ', '}${text}${open ? '' : ', no 3D yet'}`)); return a }
+  a.append(el('span', '', vs(x.r, x.s)), el('span', '', `${x.won ? 'Won' : 'Lost'}${', '}${text}${open ? '' : ', no 3D yet'}`)); return a }
 
 // ---------- tables ----------
 function interval(m, half, max, plain, low = m - half, high = m + half) { // value and its range around zero

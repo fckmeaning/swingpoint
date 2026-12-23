@@ -60,7 +60,7 @@ function note(H, us) {
   const F = finding(H)
   $('#intro h1').textContent = F?.title ?? `See how ${roundLine(R, 'a')}`
   $('#now').textContent = `On screen: ${roundLine(R)}. Every moment shows how much it changed the win chance.`
-  if (!F) { $('#more').textContent = 'See every round'; return }
+  if (!F) { $('#more').textContent = 'See the season'; return }
   for (const [box, v, x] of [['#won', F.won, H.won], ['#odds', F.odds, H.odds]]) { $(box + ' b').textContent = v; $(box + ' i').style.setProperty('--w', x) }
   $('#intro .proof').replaceChildren(...F.proof.map(x => el('span', '', x))); $('#stat').hidden = false
   // advice only makes sense about someone we play against

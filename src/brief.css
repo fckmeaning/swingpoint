@@ -34,3 +34,4 @@
   .paper{display:block;position:relative;white-space:pre-wrap;min-height:184px;margin-top:4px;line-height:var(--row);font-size:12.5px}.rules{position:absolute;inset:0;overflow:hidden}.rules i{display:block;box-sizing:border-box;height:var(--row);border-bottom:1px solid #1b242650}.how{margin-top:12px;padding-top:8px;font-size:10px}
 }
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#sheet .ev a,#sheet figcaption a{display:inline-block;padding:4px 0}@media print{#sheet .ev a,#sheet figcaption a{padding:0}}
+.hold{margin-bottom:4px}

@@ -98,3 +98,5 @@ body:not(.intro) #intro{display:none}
  #foot{grid-template-columns:auto auto minmax(0,1fr);padding:22px 14px 10px;gap:6px}#modes{grid-column:auto;justify-self:end}#modes button{flex:none;padding-inline:10px}#next{flex:none}#left{right:auto;width:min(340px,60vw)}#impact,#about{left:auto;width:330px}}
 @media(prefers-reduced-motion:reduce){.beat{animation:none}#view,#load{transition:none}}
 #drill{color:var(--on,#1b2426);font-weight:650;margin-top:12px}#drill b{font-weight:850;color:#b9400f}
+@media(max-width:520px) and (min-height:601px){#intro .proof,#intro #now{display:none}#intro h1{font-size:1.4rem;min-height:0;margin:6px 0}#drill{margin-top:8px}}
+#spike{margin:10px 0 0;padding-top:9px;border-top:1px solid #0002}

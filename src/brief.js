@@ -6,7 +6,7 @@ import './demo.css'
 import { counted, drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
 import { findings, gather, tidy } from './stats.js'
-import { $, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
+import { $, clock, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
 
 const sheet = $('#sheet'), [D, open, utility, operator] = await Promise.all([json('/data/coach.json').then(D => D?.rounds && tidy(D)), json('/data/rounds/index.json', []), json('/data/utility.json'), json('/data/operator.json')])
 if (!D) {
@@ -45,17 +45,26 @@ function controls() {
 // ---------- the three points ----------
 // Rounds that show it best, from different matches where possible, and only ones that open in 3D.
 function proof(x, n = 3) {
+  const gun = o => x.what === 'pistol' || o.r.n !== 1 && o.r.n !== 13
   const habit = x.kind === 'habit', strong = habit || x.m > 0, seen = new Set(), from = habit && x.m < 0 ? x.not : x.v
   const v = from.filter(o => have.has(o.r.id) && (habit || o.won === strong)).sort((a, b) => strong ? a.p - b.p : b.p - a.p)
+  v.sort((a, b) => gun(b) - gun(a)) // pistol rounds only when there is nothing else, unless they are the point
   const once = v.filter(o => !seen.has(o.r.id) && seen.add(o.r.id)), games = new Set(), spread = once.filter(o => !games.has(o.r.sid) && games.add(o.r.sid))
   return [...spread, ...once.filter(o => !spread.includes(o))].slice(0, n)
+}
+// Where and when it usually happens, if most of it happens in one place.
+function spot(v, wide) {
+  const S = wide ? [] : D.maps[F.map]?.sites ?? [], at = v.filter(o => o.at), t = v.map(o => o.t).filter(t => t > 0).sort((a, b) => a - b), n = S.map(() => 0)
+  for (const { at: [x, y] } of at) { const d = S.map(([a, b]) => Math.hypot(x - a, y - b)), i = d.indexOf(Math.min(...d)); if (d[i] <= 20) n[i]++ }
+  const most = n.indexOf(Math.max(...n)), when = t.length >= v.length / 2 && t.length > 4 ? `, around ${clock(t[t.length >> 1])}` : ''
+  return at.length >= 10 && n[most] >= at.length / 2 ? `near plant area ${most + 1} (${n[most]} of ${at.length})${when}` : ''
 }
 const watch = (o, text) => link(text ?? `${day(o.r.date)}, round ${o.r.n}`, `/?round=${o.r.id}&t=${Math.max(0, o.t - 4).toFixed(1)}&brief=${encodeURIComponent(back())}`)
 function point(x) {
   const li = el('li'), map = x.what.startsWith('map:'), strong = x.m > 0, where = x.wide ? ' on all maps' : ''
   const [say] = x.kind === 'habit' ? HABIT[x.what] : RESULT[map ? 'map' : x.what]
   const h = el('h3'); h.append(link(x.kind === 'habit' ? `On ${side(x.s)}, they ${x.rate ? `${say} ${strong ? '' : 'only '}${pct(x.rate)} of the time` : say.startsWith('are ') ? `are never ${say.slice(4)}` : `never ${say}`}${where}` : `${strong ? 'Strong' : 'Weak'} in ${say}${['after_plant', 'retake'].includes(x.what) ? '' : `, on ${side(x.s)}`}${where}`, `/coach.html#team=${F.team}${x.wide ? '' : `&map=${F.map}`}&focus=${encodeURIComponent(x.key)}`))
-  const fact = el('p', '', x.kind === 'habit' ? `Counted in ${x.n} ${counted(x.what, x.s)}. Other teams: ${pct(x.peers)}.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`)
+  const fact = el('p', '', x.kind === 'habit' ? `Counted in ${x.n} ${counted(x.what, x.s)}. Other teams: ${pct(x.peers)}.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`), place = spot(x.v, x.wide); if (place && (x.kind !== 'habit' || x.rate > 0)) fact.append(` Mostly ${place}.`)
   const todo = el('p', 'drill'); todo.append(el('b', '', 'Practise: '), drill(x.what, x.m))
   const ev = el('p', 'ev'); ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, not proven'), `${x.n} rounds, ${x.c} matches, 95% range ${signed(x.m - x.half)} to ${signed(x.m + x.half)}`)
   const see = proof(x); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. Typical rounds: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
@@ -109,6 +118,13 @@ function positions(s) {
   return add(el('div', 'where'), p, ul)
 }
 
+// How they defend this map, from what the season counts: where first contact comes, and how they spread.
+function hold(G) {
+  const habit = k => G.habits.find(x => x.key === k + '|def' && x.n >= 10), all = G.rounds.filter(x => x.s === 'def').flatMap(x => x.r.rows.filter(q => q[0] === 'def' && q[1] === 'dry_defence').map(q => ({ at: q[5], t: q[4] }))), place = spot(all), say = place ? [`First contact is mostly ${place}.`] : []
+  for (const [k, what] of [['stack_25', 'Three or more defend together at 25 s'], ['empty_site_15', 'A plant area is empty at 15 s']]) { const x = habit(k); if (x && !(Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995))) say.push(`${what} in ${pct(x.rate)} of ${x.n} rounds, other teams ${pct(x.peers)}.`) }
+  return say.length ? el('p', 'hold', say.join(' ')) : ''
+}
+
 // ---------- the page ----------
 let notes = null // the same plan open in another tab follows along, so neither overwrites the other
 addEventListener('storage', e => { if (notes && e.key === notes.key) { notes.area.value = e.newValue ?? ''; notes.copy() } })
@@ -121,12 +137,12 @@ function draw() {
   top.append(el('h1', '', title), el('p', '', `Brief for ${team(US)}. ${n} rounds in ${new Set(G.rounds.map(x => x.r.sid)).size} matches, ${day(dates[0])} to ${day(dates.at(-1), true)}. They won ${pct(won / n)}: ${[by('att'), by('def')].filter(Boolean).join(', ')}.`))
   const [box, list, tried] = points(F)
   const pos = el('section', 'spots'), a = el('div'), d = el('div')
-  if (M()) { add(a, el('h2', '', 'Their attack'), el('h4', '', 'Usual openings at 20 s'), opening(), el('h4', '', 'Abilities and Operator'), positions('att')); add(d, el('h2', '', 'Their defence'), el('h4', '', 'Abilities and Operator'), positions('def')) }
+  if (M()) { add(a, el('h2', '', 'Their attack'), el('h4', '', 'Usual openings at 20 s'), opening(), el('h4', '', 'Abilities and Operator'), positions('att')); add(d, el('h2', '', 'Their defence'), hold(G), el('h4', '', 'Abilities and Operator'), positions('def')) }
   const plan = el('div', 'ours'), key = `swingpoint.plan${DEMO ? '.demo' : ''}.${US}.${F.team}.${F.map}`, area = el('textarea'); area.id = 'plan'; area.rows = 5; area.placeholder = 'Write your calls here. They stay on this computer and print with the page.'
   try { area.value = localStorage.getItem(key) ?? ''; localStorage.setItem(key, area.value) } catch { area.placeholder = 'Write your calls here and print the page. This browser does not let the page keep them.' }
   const paper = el('div', 'paper'), copy = () => { // printed on ruled lines, closer together when the plan is long
     const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
-    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(300 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
+    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(245 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
