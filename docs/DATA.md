@@ -54,3 +54,6 @@ Group keys are team, player (null for whole team), map, side, score (all, tied, 
 Install requirements-dev.txt and run python pipeline/build.py. Without STL_DATA_DIR this builds the fictional demo. For licensed processing set STL_DATA_DIR to the existing feed root and SWING_OUTPUT_DIR to an unsynced local output folder outside the checkout. Keep both outside OneDrive. Use the same environment for intake. The 13 stages resume using .derived/build.json. Use --team to select the replay team. Keep licensed output private and separate from demo hosting.
 
 Demo reports, replays, coach and headline include home (preferred team ID, e.g. "79"). Demo ability paths include both endpoints. Run python pipeline/benchmark.py for a synthetic 20-round intake comparison. It checks that serial and worker-pool reports agree. This excludes model training, 3D reconstruction, HTTP and browser rendering.
+
+### Demo coverage
+The seed builds 48 matches featuring six fictional teams on Relay, Quarry and Spire. Ember rushes the left site. Tidal usually waits and favors the right. Kite often rushes behind recon. Birch often finishes without a plant. Halo favors the right and Orbit the left. These are scripted exhibition tendencies. Each map has a full replay match. Other matches offer a sample round. Use rounds/index.json or the round's open flag to enable links.
