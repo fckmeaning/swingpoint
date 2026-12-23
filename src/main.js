@@ -4,6 +4,7 @@ import './style.css'
 import './demo.css'
 import { homeTeam } from './home.js'
 import { finding, roundLine } from './round-copy.js'
+import { measure } from './round-room.js'
 import { $, el, json, pct } from './util.js'
 
 const q = new URLSearchParams(location.search), asked = /^\w+$/.test(q.get('round') ?? '') ? `/data/rounds/${q.get('round')}.json` : '/data/round.json'
@@ -33,6 +34,7 @@ async function open() {
   $('#pa').textContent = pct(mine); $('#pb').textContent = 100 - Math.round(mine * 100) + '%'; $('#bar i').style.width = pct(mine)
   const plan = $('#plan'); plan.onerror = () => { plan.hidden = true }; plan.src = `/data/${R.map}.plan.png`
   if (intro) note(await season, us)
+  measure(); addEventListener('resize', measure)
   await new Promise(f => requestAnimationFrame(() => setTimeout(f))) // the words are on screen before the heavy part starts
 
   const watch = $('#watch'), state = $('#state'); let game = null, wanted = false
