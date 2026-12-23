@@ -11,9 +11,9 @@ HERE = Path(__file__).resolve().parent
 MAPS = 'lotus haven icebox pearl fracture corrode ascent bind abyss split sunset breeze'
 STEPS = [
     ('ingest', '.derived/series/*.pkl'),
-    ('winprob', '.derived/winprob.pkl .derived/winprob_report.json public/data/accuracy.json'),
     ('mapbuild '+MAPS, 'public/data/*.map.json public/data/*.grid.bin'),
     ('mapmesh '+MAPS, 'public/data/*.mesh.* public/data/*.tops.bin public/data/*.light.png .derived/*.solid.npy .derived/*.stand.npy'),
+    ('winprob', '.derived/winprob.pkl .derived/winprob_report.json public/data/accuracy.json'),  # after the maps, which take hours and never ask for the odds
     ('rating swings', '.derived/swings.pkl'),
     ('plays build', '.derived/plays.pkl'),
     ('rating fit', 'public/data/ratings.json'),
@@ -21,8 +21,14 @@ STEPS = [
     ('tactics train', '.derived/tactics_model.pkl .derived/tactics_report.json'),
     ('decisions build', '.derived/decisions.pkl'),
     ('decisions price', '.derived/decisions_report.json'),
+    ('utility collect', '.derived/utility_rows.pkl'),
+    ('utility fit', '.derived/utility.pkl .derived/utility_report.json'),
     ('coach build', 'public/data/coach.json public/data/utility.json public/data/operator.json public/data/*.plan.png public/data/*.sites.json'),
     ('export_round --team {team}', 'public/data/round.json ?public/data/headline.json public/data/rounds/index.json public/data/rounds/*.json')]
+
+# What a step reads besides its own file. Every step also counts as changed when an earlier one has.
+ALSO = {'rating swings': ['decisions','export_round','utility','mapmesh'], 'plays build': ['rating','utility'], 'tactics features': ['decisions'],
+        'decisions build': ['utility','tactics'], 'coach build': ['profiles','decisions','tactics'], 'export_round --team {team}': ['utility','mapmesh']}
 
 
 def snapshot(root, patterns):
@@ -46,10 +52,10 @@ def run(root, steps, state, seed, execute=subprocess.run):
     previous = json.loads(state.read_bytes()) if state.exists() else {}
     history = {}
     dirty = False
-    for command,patterns in steps:
+    for command,patterns,*also in steps:
         script,*args = command.split()
         source = HERE/(script+'.py')
-        seed = hashlib.sha256(seed.encode()+command.encode()+source.read_bytes()).hexdigest()
+        seed = hashlib.sha256(seed.encode()+command.encode()+source.read_bytes()+b''.join((HERE/(n+'.py')).read_bytes() for n in (also[0] if also else []))).hexdigest()
         current = snapshot(root,patterns)
         if not dirty and current and previous.get(command)==[seed,current]:
             history[command] = previous[command]
@@ -88,10 +94,8 @@ def main():
         for p in sorted(ingest.DATA.rglob('*')):
             if p.is_file():
                 seed.update(f'{p}:{p.stat().st_size}:{p.stat().st_mtime_ns}'.encode())
-        steps = [(cmd.format(team=args.team),out) for cmd,out in STEPS]
+        steps = [(cmd.format(team=args.team),out,ALSO.get(cmd,[])) for cmd,out in STEPS]
         state = root/'.derived/build.json'
-        for name in ['profiles','utility']:
-            seed.update((HERE/(name+'.py')).read_bytes())
     else:
         for p in sorted(HERE.glob('*.py')):
             seed.update(p.read_bytes())

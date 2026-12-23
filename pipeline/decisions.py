@@ -226,7 +226,11 @@ def build():
 
 
 def events():
-    with open(ingest.DATA / "meta" / "series.csv", encoding="utf-8") as f:
+    """The competition of every series. The released data keeps this list beside the matches, earlier copies kept it in meta."""
+    path = next((p for p in (ingest.DATA / d / "series.csv" for d in ("val", "meta")) if p.exists()), None)
+    if path is None:
+        raise SystemExit("Missing val/series.csv in STL_DATA_DIR")
+    with open(path, encoding="utf-8") as f:
         return {r["series_id"]: r["event"].split(" - ")[0] for r in csv.DictReader(f)}
 
 

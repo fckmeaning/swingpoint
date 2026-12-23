@@ -154,3 +154,30 @@ def test_ten_match_model_roundtrip(tmp_path,monkeypatch):
             assert low < high
     finally:
         winprob.saved.cache_clear()
+
+
+def test_strength_uses_only_earlier_results_and_moves_fast_enough(monkeypatch):
+    """A team that keeps winning must stop looking even after a handful of matches, and no match may know its own result."""
+    game = lambda i,a,b,x,y: dict(series_id=f's{i}',started_at=f'2026-01-{i+1:02d}',team1_id=a,team2_id=b,team1_score=x,team2_score=y)
+    games = {str(i):game(i,'79','80',13,5) for i in range(5)}
+    monkeypatch.setattr(winprob.ingest,'valid_games',lambda:games)
+    order,before = winprob.elo_before()
+    gaps = [before[s]['79']-before[s]['80'] for s in order]
+    assert gaps[0]==0 and gaps==sorted(gaps) and gaps[4]>120
+    _,without = winprob.elo_before({'s0'})
+    assert without['s1']['79']==0  # a held-out match leaves no trace
+
+
+def test_trees_obey_the_spike_clock():
+    """Whatever the trees learned: no time to defuse is a won round, and a defuse that starts never helps the attackers."""
+    class Trees:  # an odd model that says the opposite of what the clock says
+        def predict(self,X):
+            X = np.asarray(X)
+            return np.clip(.2+.6*X[:,9]+.004*X[:,8],0,1)
+    odds = winprob.Odds.__new__(winprob.Odds)
+    odds.kind,odds.trees,odds.cal,odds.table = 'table',None,None,Trees()
+    state = lambda t,**k: dict(t=t,att=2,att_hp=200,def_hp=300,att_load=6000,def_load=9000,plant=40,defuse=None,half=False,**{'def':2},**k)
+    late,early = odds.many([state(79.),state(60.)])
+    assert late==1 and early<1
+    assert odds.many([dict(state(79.),half=True)])[0]<1  # half a defuse is already done, 3.5 s are enough
+    assert odds.many([dict(state(80.),defuse=76.)])[0]<1  # started in time

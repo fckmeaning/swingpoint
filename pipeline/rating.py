@@ -14,8 +14,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-import csv
 
+import decisions
 import export_round
 import ingest
 import winprob
@@ -132,8 +132,7 @@ def compose(t, V, names, m):
 
 def leagues(t, rows):
     """Where each player mostly plays. Swing is zero-sum inside a match, so a rating compares a player with the own league only."""
-    with open(ingest.DATA / "meta" / "series.csv", encoding="utf-8") as f:
-        event = {r["series_id"]: r["event"].split(" - ")[0] for r in csv.DictReader(f)}
+    event = decisions.events()
     n = defaultdict(lambda: defaultdict(int))
     for r in rows:
         e = event.get(r[1], "Other")

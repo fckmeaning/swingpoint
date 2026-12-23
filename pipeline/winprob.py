@@ -66,8 +66,12 @@ def states(r):
     return [s for s in out if not over(s)]
 
 
+PACE = 120  # how far one match moves a team's strength
+
+
 def elo_before(exclude=()):
-    """Team strength before every series, from earlier results only."""
+    """Team strength before every series, from earlier results only. Everybody starts at 0 and nobody plays 800 matches here,
+    so the pace matters more than the start: on held-out matches 120 beat 60, and special rules for new teams added nothing to it."""
     games = defaultdict(list)
     for g in ingest.valid_games().values():
         games[g["series_id"]].append(g)
@@ -86,7 +90,7 @@ def elo_before(exclude=()):
                 total += n
                 won += n if g[f"team{side}_id"] == a else 0
         if total:
-            step = 60 * (won / total - 1 / (1 + 10 ** ((rating[b] - rating[a]) / 400)))
+            step = PACE * (won / total - 1 / (1 + 10 ** ((rating[b] - rating[a]) / 400)))
             rating[a] += step
             rating[b] -= step
     return order, before
