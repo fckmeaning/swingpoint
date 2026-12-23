@@ -67,11 +67,11 @@ def one(job):
     sid, elo = job
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
-        return [], []
+        return [], [], []
     _odds = winprob.Odds(sid)
     with threadpool_limits(1):
         rounds = pickle.loads(path.read_bytes())
-        return rows_of(sid, elo, rounds, _odds), [x for r in rounds for x in profiles.casts(r,_odds,elo)]
+        return rows_of(sid, elo, rounds, _odds), [x for r in rounds for x in profiles.casts(r,_odds,elo)], list(profiles.operator_rounds(rounds))
 
 
 def rows_of(sid, elo, rounds, odds, observe=decisions.everything):
@@ -99,10 +99,12 @@ def build():
     ev = decisions.events()
     top = [s for s in order if ev.get(s, "").startswith(("VCT", "VALORANT Masters"))]
     with ProcessPoolExecutor(8) as pool:
-        rounds, uses = [], []
-        for part, casts in pool.map(one, [(s, elo[s]) for s in top], chunksize=2):
+        rounds, uses, ops = [], [], []
+        for part, casts, equipment in pool.map(one, [(s, elo[s]) for s in top], chunksize=2):
             rounds.extend(part)
             uses.extend(casts)
+            ops.extend(equipment)
+    profiles.write_operators(OUT.parent,ops)
     profiles.write(OUT.parent,uses)
     games = ingest.valid_games()
     names, teams = {}, {}

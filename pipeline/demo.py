@@ -147,11 +147,12 @@ def generate(root=ROOT):
                            openings=[[[x,y+2*i] for i in range(-2,3)] for x in (16,-2) for _,y in SITES]))
     season = dict(demo=True,teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
-    uses = []
+    uses, ops = [], []
     for k in range(24):
         game,date = f'demo{k:04}',f'2026-01-{k+1:02}'
         pair = [('79','80'),('81','79'),('80','81')][k%3]
         teams = {p:TEAMS[p] for p in pair}
+        raw = []
         score, rounds, habits = Counter(), [], defaultdict(list)
         while max(score.values(),default=0)<13 or abs(score[pair[0]]-score[pair[1]])<2:
             n = len(rounds)+1
@@ -160,6 +161,7 @@ def generate(root=ROOT):
             fast = att=='79' or rng.random()<.25
             site = 0 if att=='79' else rng.randrange(2)
             r,tracks = fixture(rng,game,n,att,defense,won,site,fast)
+            raw.append(r)
             uses.extend(profiles.casts(r,odds,{}))
             score[r['win']['team']] += 1
             seen = dict(open=site+2*int(not fast),site=site,plant=40,known=None)
@@ -192,6 +194,7 @@ def generate(root=ROOT):
                 if not ids:
                     save(root/'round.json',data)
                 ids.append(key)
+        ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=['relay'],rounds=n))
         save(root/'matches'/f'{game}.json',dict(id=game,teams=teams,date=date,known=False,whole=True,demo=True,
@@ -206,6 +209,7 @@ def generate(root=ROOT):
                      if x['team']!=h['team'] and x['what']==h['what'] and x['side']==h['side']]
             h['usual'] = round(h['n']*sum(x['yes'] for x in peers)/sum(x['n'] for x in peers),1)
         save(root/'matches'/f"{report['id']}.json",report)
+    profiles.write_operators(root,ops,True)
     profiles.write(root,uses,True)
     save(root/'coach.json',season)
     save(root/'rounds/index.json',ids)

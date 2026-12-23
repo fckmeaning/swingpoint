@@ -54,3 +54,71 @@ def utility(rows):
 def write(root, rows, demo=False):
     result = dict(demo=demo,groups=list(utility(rows)))
     (root/'utility.json').write_bytes(json.dumps(result,separators=(',',':')).encode())
+
+
+def operator_rounds(rounds):
+    scores = defaultdict(int)
+    for r in sorted(rounds,key=lambda x:(x['game'],x['n'])):
+        for side,other in [('att','def'),('def','att')]:
+            team = r[side]
+            gap = scores[r['game'],team]-scores[r['game'],r[other]]
+            state = 'ahead' if gap>0 else 'behind' if gap<0 else 'tied'
+            players = [p for p,v in r['players'].items() if v['team']==team]
+            holders = [p for p in players if 'operator' in r['players'][p]['items']]
+            for pid in [None]+players:
+                active = holders if pid is None else [pid] if pid in holders else []
+                stats = {'equipped':bool(active)}
+                if active:
+                    foe = lambda p: p in r['players'] and p not in players
+                    killed = lambda e: e['kind']=='kill' and e.get('target') in active and foe(e.get('actor'))
+                    fights = [e for e in r['events'] if killed(e) or
+                              (e['kind']=='kill' and e.get('actor') in active and foe(e.get('target')))]
+                    death = next((e for e in fights if killed(e)),None)
+                    stats['died'] = death is not None
+                    if fights:
+                        stats['firstFightWon'] = not killed(fights[0])
+                    if death:
+                        stats['wonAfterDeath'] = r['win']['team']==team
+                        stats['traded'] = any(e['kind']=='kill' and e.get('target')==death['actor']
+                                              and e.get('actor') in players and 0<e['t']-death['t']<=5
+                                              for e in r['events'])
+                    # Only explicit observations qualify. No hit does not imply a miss.
+                    if any(e['kind']=='miss' and e.get('weapon')=='operator' and e.get('actor') in active
+                           for e in r['events']):
+                        stats['wonAfterMiss'] = r['win']['team']==team
+                    points = {p:cell((x,y)) for t,p,x,y in r['snaps'] if p in active and 8<=t<=10}
+                    if points:
+                        stats['holds'] = set(points.values())
+                for label in ('all',state):
+                    yield (team,pid,r['map'],side,label),r['series'],stats
+        scores[r['game'],r['win']['team']] += 1
+
+
+def operators(rows):
+    groups = defaultdict(lambda: defaultdict(list))
+    for key,sid,stats in rows:
+        for name,value in stats.items():
+            groups[key][name].append((sid,value))
+    for (team,player,arena,side,state),metrics in groups.items():
+        def rate(items):
+            ids,values = zip(*items)
+            if len(items)<10 or len(set(ids))<3:
+                return None
+            q = interval(np.array(values,float),ids)
+            q['low'] = max(0,q['low'])
+            return dict(q,n=len(items),matches=len(set(ids)),yes=sum(values))
+        rates = {k:rate(v) for k,v in metrics.items() if k!='holds'}
+        if not rates['equipped']:
+            continue
+        holds = metrics['holds']
+        places = []
+        for pos in sorted(set().union(*(v for _,v in holds))):
+            q = rate([(sid,pos in cells) for sid,cells in holds])
+            if q and q['yes']>=3:
+                places.append(dict(q,origin=pos))
+        yield dict(team=team,player=player,map=arena,side=side,score=state,rates=rates,holds=places)
+
+
+def write_operators(root,rows,demo=False):
+    data = dict(demo=demo,groups=list(operators(rows)),purchases=None,misses=None)
+    (root/'operator.json').write_bytes(json.dumps(data,separators=(',',':')).encode())

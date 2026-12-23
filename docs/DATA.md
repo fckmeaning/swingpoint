@@ -42,3 +42,10 @@ The site reader estimates which area **conditional on a plant**. Rounds without 
 | utility.json | demo groups | groups = [] |
 
 Each group gives team, map, side, agent, ability, origin (10 m feed cell centre), start (10 s window), rounds, matches, won, odds, gain {value,low,high}. First cast per round per group only. Minimum 10 rounds across 3 matches. Gain is win rate minus pre-cast chance with a match-clustered 95% interval. This is descriptive. The origin says nothing about landing position.
+
+## Operator
+| File | Fields | Example |
+| --- | --- | --- |
+| operator.json | demo groups purchases misses | purchases = null |
+
+Group keys are team, player (null for whole team), map, side, score (all, tied, ahead, behind before the round). rates include equipped at freeze end, firstFightWon (first kill or death involving a starting holder), died, traded within five seconds and wonAfterDeath. holds gives 10 m origin cells at the latest sample from 8 to 10 seconds. Rates include yes, n, matches, value, low and high. Minimum 10 observations across 3 matches. Missing or null means unmeasured. Inventory cannot distinguish a purchase from a carried or dropped gun. There are no verified misses in the parsed feed. A holder can switch weapons.
