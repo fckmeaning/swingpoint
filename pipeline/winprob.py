@@ -51,7 +51,7 @@ def states(r):
     return [s for s in out if not over(s)]
 
 
-def elo_before():
+def elo_before(exclude=()):
     """Team strength before every series, from earlier results only."""
     games = defaultdict(list)
     for g in ingest.valid_games().values():
@@ -61,6 +61,9 @@ def elo_before():
     for sid in order:
         a, b = games[sid][0]["team1_id"], games[sid][0]["team2_id"]
         before[sid] = {a: rating[a], b: rating[b]}
+        # A held-out outcome must not enter later training rows through Elo.
+        if sid in exclude:
+            continue
         won = total = 0
         for g in games[sid]:
             for side in ("1", "2"):
@@ -85,7 +88,7 @@ def load():
             diff = elo[sid].get(r["att"], 0) - elo[sid].get(r["def"], 0)
             st = states(r)
             for s in st:
-                rows.append((k, sid, r["map"], float(r["att_won"]), 1 / len(st), features(s, diff)))
+                rows.append((k, sid, r["map"], float(r["att_won"]), 1 / len(st), features(s, diff), r["att"]))
     return order, rows
 
 
@@ -138,7 +141,19 @@ def tree(leaves=15, lr=.08, iters=150):
         l2_regularization=5., monotonic_cst=SIGNS, early_stopping=False, random_state=7)
 
 
-def crossfit(sids, X, y, weights):
+def fold_strengths(sids, attackers, excluded):
+    """Rebuild the pre-match feature with no updates from this test fold."""
+    _, before = elo_before(exclude=excluded)
+    differences = {}
+    for sid, teams in before.items():
+        (a, ra), (b, rb) = teams.items()
+        differences[sid,a] = (ra-rb)/400
+        differences[sid,b] = (rb-ra)/400
+    return np.fromiter((differences.get((s,a),0.) for s,a in zip(sids,attackers)),
+                       dtype=float,count=len(sids))
+
+
+def crossfit(sids, X, y, weights, attackers=None):
     """A fixed estimator avoids selecting a model on the held-out outcomes."""
     unique, inverse = np.unique(sids, return_inverse=True)
     count = min(5, len(unique))
@@ -149,7 +164,11 @@ def crossfit(sids, X, y, weights):
     for i in range(count):
         train = folds != i
         if len(unique)>=10 and train.sum()>=400 and np.unique(y[train]).size==2:
-            model = tree().fit(X[train], y[train], sample_weight=weights[train])
+            training = X[train]
+            if attackers is not None:
+                training[:,-1] = fold_strengths(sids[train],attackers[train],set(unique[i::count]))
+            model = tree().fit(training, y[train], sample_weight=weights[train])
+            del training
             predicted[~train] = monotone(model,X[~train])
         else:
             model = Table().fit(X[train], y[train], weights[train])
@@ -176,7 +195,10 @@ def main():
     sid = np.array([r[1] for r in rows])
     y, w = np.array([r[3] for r in rows]), np.array([r[4] for r in rows])
     X = np.array([r[5] for r in rows], dtype=float)
-    held, pred = crossfit(sid, X, y, w)
+    attackers = np.array([r[6] for r in rows],dtype=object)
+    del rows
+    held, pred = crossfit(sid, X, y, w, attackers)
+    del attackers
     kinds = {"table" if isinstance(m, Table) else "trees" for m in held.values()}
     summary = accuracy(sid, y, pred, w, "out-of-fold " + " + ".join(sorted(kinds)))
     target = ingest.ROOT / "public" / "data" / "accuracy.json"
@@ -192,7 +214,7 @@ def main():
     present = np.unique(k)
     c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
     tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
-    print("states", len(rows), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
+    print("states", len(X), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
 
     table = Table().fit(X[tr], y[tr], w[tr])
     logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))

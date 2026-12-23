@@ -63,7 +63,7 @@ def test_habit_error():
 
 def test_small_season_main(tmp_path,monkeypatch):
     s = example()['start']
-    rows = [(i,str(i),'demo',i%2,1.,winprob.features(s,0)) for i in range(4)]
+    rows = [(i,str(i),'demo',i%2,1.,winprob.features(s,0),'79') for i in range(4)]
     monkeypatch.setattr(winprob,'load',lambda:([],rows))
     monkeypatch.setattr(winprob.ingest,'ROOT',tmp_path)
     monkeypatch.setattr(winprob,'MODEL',tmp_path/'model.pkl')
@@ -77,3 +77,38 @@ def test_small_season_main(tmp_path,monkeypatch):
         assert winprob.Odds('new',upload=True).many([s])[0] == .5
     finally:
         winprob.saved.cache_clear()
+
+
+def test_later_training_elo_cannot_reveal_held_out_result(monkeypatch):
+    games = {str(i):dict(series_id=str(i),started_at=str(i),team1_id='a',team2_id='b',
+                         team1_score=13,team2_score=4) for i in range(3)}
+    monkeypatch.setattr(winprob.ingest,'valid_games',lambda:games)
+    def strength(excluded):
+        return winprob.fold_strengths(['2','2'],['a','b'],excluded)
+    original = strength({'1'})
+    contaminated = strength(set())
+    games['1'].update(team1_score=4,team2_score=13)
+    assert not np.allclose(contaminated,strength(set()))
+    assert np.array_equal(original,strength({'1'}))
+    assert original[0] == -original[1] > 0
+
+
+def test_fold_features_are_private_to_training(monkeypatch):
+    sid = np.repeat(np.arange(10).astype(str),60)
+    X = np.zeros((len(sid),10))
+    X[:,-1] = .5
+    def strengths(training, attackers, excluded):
+        assert not set(training).intersection(excluded)
+        assert len(excluded)==2 and len(training)==len(attackers)
+        return np.full(len(training),.125)
+    class Probe:
+        def fit(self,x,y,sample_weight):
+            assert np.all(x[:,-1]==.125)
+            return self
+        def predict_proba(self,x):
+            assert np.all(x[:,-1]==.5)
+            return np.full((len(x),2),.5)
+    monkeypatch.setattr(winprob,'fold_strengths',strengths)
+    monkeypatch.setattr(winprob,'tree',Probe)
+    winprob.crossfit(sid,X,np.arange(len(sid))%2,np.ones(len(sid)),np.repeat('a',len(sid)))
+    assert np.all(X[:,-1]==.5)
