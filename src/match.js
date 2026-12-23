@@ -110,7 +110,7 @@ async function review(id) {
     // lost from a strong spot: the highest chance the loser had and when it slipped
     const lost = M.rounds.filter(r => r.winner !== us && 1 - r.low[0] >= .75).sort((a, b) => a.low[0] - b.low[0])
     $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
-    const turns = M.rounds.flatMap(r => r.steps.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
+    const turns = M.rounds.flatMap(r => r.steps.map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
     const decided = []
     $('#turns').replaceChildren(...turns.map(([r, e]) => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${place(r)}, ${clock(e.t)}`)))
     const S = {}; for (const r of M.rounds) for (const p in r.swing) { const s = S[p] ??= { n: 0, k: 0, d: 0, a: 0, net: 0, duel: 0, support: 0, spike: 0, death: 0 }, w = r.swing[p], [a, b, c] = r.count[p]; s.n++; s.k += a; s.d += b; s.a += c

@@ -64,5 +64,5 @@ function note(H, us) {
   // advice only makes sense about someone we play against
   const id = Object.keys(R.teams).find(t => R.teams[t] === H.team)
   if (F.drill && id && id !== us) { $('#drill').append(el('b', '', 'Practise: '), F.drill); $('#drill').hidden = false; $('.act .second').textContent = `Brief on ${H.team}`; $('.act .second').href = `/brief.html#team=${id}` }
-  $('#more').href = `/coach.html#team=${H.home ?? Object.keys(R.teams).find(t => R.teams[t] === H.team) ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
+  $('#more').href = `/coach.html#team=${id ?? H.home ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
 }
