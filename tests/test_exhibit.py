@@ -100,6 +100,22 @@ def test_no_doubt_once_a_defuse_cannot_finish(rounds):
     assert late>5
 
 
+def test_starting_a_defuse_never_helps_the_attackers():
+    odds = exhibit.Odds()
+    for att in range(1,6):
+        for d in range(1,6):
+            for t in (40,55,64,70):
+                s = dict(t=t,att=att,att_load=3900*att,def_load=3900*d,plant=30.,defuse=None,half=False,**{'def':d})
+                for half in (False,True):
+                    if 75-t < exhibit.DEFUSE/(1+half):
+                        continue
+                    start = odds.one(dict(s,half=half,defuse=t))
+                    assert 0 < start <= odds.one(dict(s,half=half))+1e-9
+                    assert odds.one(dict(s,half=half,defuse=t,t=t+2)) < start
+    late = dict(t=72,att=0,att_load=0,def_load=3900,plant=30.,defuse=71.,half=False,**{'def':1})
+    assert odds.one(late)==1 and odds.one(dict(late,half=True))==0  # four seconds left on the spike
+
+
 def test_real_odds_follow_the_spike_clock():
     s = dict(t=70,att=1,att_hp=100,att_load=3900,def_hp=450,def_load=11700,plant=30.,defuse=None,half=False,**{'def':3})
     m = winprob.Odds.__new__(winprob.Odds)

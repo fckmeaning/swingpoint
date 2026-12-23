@@ -117,7 +117,7 @@ def ground(name):
 class Odds:
     """The demo's own rule, fitted by fit() to rounds of the whole league. It knows people, kit, spike, defuse and clock, not who plays."""
     kind = 'Demo rule'
-    BEFORE, AFTER, TAP = (0.154, 2.852, 0.547), (0.746, 2.273, 0.424), 0.469
+    BEFORE, AFTER, TAP = (0.154, 2.852, 0.547), (0.746, 2.273, 0.424), 0.53
 
     # correction for an exact player count, as '4v5' before and '4x5' after the plant
     CELL = {'1v1': 0.02, '1v2': 0.51, '1v3': 0.64, '1v4': 0.53, '1v5': 0.62, '1x1': -0.49, '1x2': -0.25, '1x3': 0.1, '1x4': 0.2, '1x5': 0.38, '2v1': -0.53, '2v2': -0.3, '2v3': 0.1, '2v4': 0.13, '2v5': 0.15, '2x1': -0.77, '2x2': -0.45, '2x3': -0.02, '2x4': 0.14, '2x5': 0.15, '3v1': -0.8, '3v2': -0.44, '3v3': -0.32, '3v4': -0.15, '3v5': -0.08, '3x1': -0.87, '3x2': -0.36, '3x3': -0.13, '3x4': 0.0, '3x5': 0.0, '4v1': -0.0, '4v2': -0.18, '4v3': -0.32, '4v4': -0.11, '4v5': 0.09, '4x1': -0.11, '4x2': -0.06, '4x3': -0.11, '4x4': 0.03, '4x5': 0.12, '5v1': -0.47, '5v2': 0.25, '5v3': 0.36, '5v4': 0.21, '5x1': -0.39, '5x2': 0.22, '5x3': 0.17, '5x4': 0.08, '5x5': -0.14}
@@ -149,8 +149,12 @@ class Odds:
             # A plant takes four seconds, and the walk to the area comes first.
             return 1 / (1 + exp(-self.base(s))) * max(0., min(1., (LIMIT - PLANT - t) / 22)) ** .6
         left, start = plant + FUSE - t, s.get('defuse')
-        if start is not None:  # someone is on the spike: only a kill can stop it now
-            return 0. if not s['att'] else self.TAP * max(0., self.need(s) - (t - start)) / DEFUSE
+        if start is not None:  # someone is on the spike: only a kill can stop it, unless they began too late
+            rest = max(0., self.need(s) - (t - start))
+            if rest > left + .1:
+                return 1.
+            # The attackers' chance is what it was before, but never above TAP, and it runs out with the defuse.
+            return min(self.TAP, self.one(dict(s, t=start, defuse=None))) * rest / self.need(s) if s['att'] else 0.
         need = self.need(s)
         if not s['att']:  # only the walk to the spike is in the way
             return max(0., min(1., (need + 5 - left) / 5)) ** 1.5
@@ -678,7 +682,7 @@ def fit():
                 continue
             if s.get('defuse') is not None:
                 if s.get('new'):
-                    tap.append(won)
+                    tap.append((won, s))
             elif s['plant'] is None and s['t'] < 60:
                 rows['before'].append((*Odds.shape(s), won, 1 / len(S)))
             elif s['plant'] is not None and s['t'] < s['plant'] + 21:
@@ -688,7 +692,7 @@ def fit():
         m = LogisticRegression().fit(v[:, :2], v[:, 2], sample_weight=100 * v[:, 3])
         print(name.upper(), tuple(round(float(x), 3) for x in (*m.intercept_, *m.coef_[0])))
         setattr(Odds, name.upper(), (float(m.intercept_[0]), *map(float, m.coef_[0])))
-    Odds.TAP, Odds.CELL = float(np.mean(tap)), {}  # the corrections are measured against the bare rule
+    Odds.CELL = {}  # the corrections are measured against the bare rule
     cells, rule, logit = {}, Odds(), lambda q: log(q / (1 - q))
     for S, won in (x for part in train for x in part):
         for s in S:
@@ -700,7 +704,9 @@ def fit():
         cells[name] = round((logit((won.sum() + 1) / (n + 2)) - logit(said.mean())) * n / (n + 40), 2)
     Odds.CELL = dict(sorted(cells.items()))
     print('CELL', Odds.CELL)
-    print('TAP', round(Odds.TAP, 3), len(tap))
+    won, said = np.array([(w, rule.one(dict(s, defuse=None))) for w, s in tap], float).T
+    Odds.TAP = min((float(np.mean((np.minimum(c, said) - won) ** 2)), c) for c in np.arange(.3, .9, .01).round(2).tolist())[1]
+    print('TAP', Odds.TAP, len(tap))
     check(test)
 
 
