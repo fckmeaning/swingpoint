@@ -235,6 +235,8 @@ def headline(D, destination=None, *, home=None):
         dest.unlink(missing_ok=True)
         return
     _, out = min(eligible,key=lambda pair:(pair[0],-abs(pair[1]["gain"])))
+    # The team being scouted can differ from the viewer's team.
+    out["home"] = home or D.get("home") or out["home"]
     dest.write_bytes(json.dumps(out).encode())
     return out
 

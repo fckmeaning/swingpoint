@@ -13,7 +13,9 @@ def test_team_export_uses_eligible_playable_round(tmp_path,monkeypatch):
     data.mkdir(parents=True)
     shutil.copyfile(demo.ROOT/'coach.json',data/'coach.json')
     expected = json.loads((demo.ROOT/'headline.json').read_bytes())
-    tid = expected['home']
+    teams = json.loads((data/'coach.json').read_bytes())['teams']
+    tid = next(t for t,name in teams.items() if name==expected['team'])
+    expected['home'] = tid
     games = {}
     selected = []
     for item in json.loads((demo.ROOT/'matches/index.json').read_bytes()):
