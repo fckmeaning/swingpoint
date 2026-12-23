@@ -8,6 +8,7 @@ import { tabs } from './tabs.js'
 import { NAME, name } from './words.js'
 import { counted, drill } from './advice.js'
 import { findings, gather, teamOf, tidy } from './stats.js'
+import { drawMatchup } from './matchup-view.js'
 import { drawOperator } from './operator.js'
 import { choose, chosen, drawUtility } from './utility.js'
 import { $, day, el, json, keepFocus, keepPlace, nice, pct, side, signed as points, svg } from './util.js'
@@ -30,7 +31,7 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || '', all = false, tab = F.tab || ''; choose(F.cast || ''); delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team] || !played[F.team]) F.team = US // an old or edited link
+let focus = F.focus || '', all = false, tab = F.tab || '', versus = F.vs || ''; choose(F.cast || ''); delete F.vs; delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team] || !played[F.team]) F.team = US // an old or edited link
 let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
@@ -206,13 +207,23 @@ function select() {
 }
 // The address holds the whole view, so a shared link and the way back from 3D return to it.
 function save() {
-  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus, tab, cast: chosen() }).filter(([, v]) => v)))
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus, tab, cast: chosen(), vs: versus }).filter(([, v]) => v)))
   for (const a of document.querySelectorAll('a[href^="/?round="]')) a.href = a.getAttribute('href').replace(/&back=.*/, '&back=' + encodeURIComponent(location.hash.slice(1)))
 }
 // Two season files of their own. Undefined while loading, null when they were never built.
 const extra = { utility: undefined, operator: undefined }
 const C = { D, F, have, table, interval, roundCard, teamName, shown: () => shown, goMap: m => { F.map = m; draw() }, save: () => save() }
-const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C) }
+const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C); drawVersus() }
+// Our team against the one on this page, or against the one chosen in the tab when the page is about us.
+function drawVersus() {
+  const box = $('#matchup'); if (box.hidden) return
+  const rivals = Object.keys(D.teams).filter(t => t !== US && played[t] >= (DEMO ? 1 : 150)), met = t => D.rounds.filter(r => r.att === US && r.def === t || r.def === US && r.att === t).length
+  const them = F.team !== US ? F.team : rivals.includes(F.foe) ? F.foe : rivals.includes(versus) ? versus : rivals.map(t => [t, met(t)]).sort((a, b) => b[1] - a[1])[0]?.[0]
+  if (!them) return box.querySelector('.mu').replaceChildren(el('p', 'empty', 'No opponent has enough rounds yet.'))
+  const l = el('label', '', `${teamName(US)} against`), s = el('select'); s.name = 'versus'; for (const t of by(rivals, teamName)) s.append(new Option(teamName(t), t)); s.value = them; l.append(s)
+  s.onchange = () => { if (F.team === US) { versus = s.value; F.foe &&= versus } else F.team = s.value; draw() }
+  keepFocus($('#versus'), () => $('#versus').replaceChildren(l)); drawMatchup(box.querySelector('.mu'), { D, us: US, them, operator: extra.operator, have, name: teamName, map: F.map, goMap: m => { F.map = m; draw() }, round: o => link(o.r, o.t) })
+}
 const loaded = Promise.all(Object.keys(extra).map(k => json(`/data/${k}.json`, null).then(x => { extra[k] = Array.isArray(x?.groups) ? x : null; drawExtra() })))
 function draw() {
   drawFilters(); G = gather(D, F); found = findings(G)
@@ -228,6 +239,7 @@ function draw() {
   drawTables(G); select(); $('#brief').hidden = false; $('#brief').href = '/brief.html#' + new URLSearchParams({ team: F.team, ...shown && { map: shown } }); drawExtra(); save()
 }
 draw(); if (tab && $(`#tab-${CSS.escape(tab)}`)) openTab(tab); else if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')
-const bar = $('#evidence [role=tablist]'), kept = () => { tab = bar.querySelector('[aria-selected=true]').getAttribute('aria-controls'); save() }; bar.addEventListener('click', kept); bar.addEventListener('keydown', kept)
+drawVersus()
+const bar = $('#evidence [role=tablist]'), kept = () => { tab = bar.querySelector('[aria-selected=true]').getAttribute('aria-controls'); drawVersus(); save() }; bar.addEventListener('click', kept); bar.addEventListener('keydown', kept)
 loaded.then(() => { save(); keepPlace() }); addEventListener('hashchange', () => location.reload()) // a link pasted over this one
 window.__coach = { D, F, get G() { return G }, get found() { return found }, draw, pick }

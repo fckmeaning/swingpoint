@@ -7,7 +7,7 @@ export function mean(v, cluster) { // whole matches stay together: rounds of one
   return { m, n, c, se, ...range(m, se, c) }
 }
 // Half the 95% range, and how often chance alone would give a value this far from zero.
-const range = (m, se, c) => ({ half: crit(c) * se, p: se > 0 && c > 1 ? tail(Math.abs(m / se), c - 1) : 1 })
+export const range = (m, se, c) => ({ half: crit(c) * se, p: se > 0 && c > 1 ? tail(Math.abs(m / se), c - 1) : 1 })
 // Both tails of Student's t for a whole number of degrees of freedom. The normal curve calls rare values too often with few matches.
 export function tail(t, df) {
   const a = Math.atan(t / Math.sqrt(df)), c = Math.cos(a), odd = df % 2; let term = odd ? c : 1, sum = df === 1 ? 0 : term
@@ -37,7 +37,7 @@ export function gather(D, F) {
     if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); let odds = v.reduce((a, x) => a + x.p, 0) / v.length
       // What every other team gains in the same situation belongs to the situation, or to the odds, and not to this team.
       const own = new Set(v.map(x => x.r.sid)), others = (what.startsWith('map:') ? D.rounds.filter(r => r[s] !== F.team && 'map:' + r.map === what && (!F.patch || r.patch === F.patch)).map(r => ({ r, won: r.won === (s === 'att'), p: s === 'att' ? r.p0 : 1 - r.p0 })) : peers.get(key) ?? []).filter(x => !own.has(x.r.sid)), u = mean(others.map(x => x.won - x.p), others.map(x => x.r.sid))
-      if (u?.c >= 6) { q.m -= u.m; odds += u.m; q.se = Math.hypot(q.se, u.se); Object.assign(q, range(q.m, q.se, q.c)) }
+      q.ref = 0; if (u?.c >= 6) { q.ref = u.se; q.m -= u.m; odds += u.m; q.se = Math.hypot(q.se, u.se); Object.assign(q, range(q.m, q.se, q.c)) }
       results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds }) }
     else { const base = {}, all = peers.get(key) || []; for (const x of all) { const b = base[x.r.map] ??= [0, 0]; b[0] += x.yes; b[1]++ }
       const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), usual = x => base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total, sid = x => x.r.sid
@@ -48,13 +48,26 @@ export function gather(D, F) {
   return { rounds, kills, results, habits }
 }
 
+export const enough = x => x.n >= 25 && x.c >= 6
+// Benjamini and Hochberg: marks what holds up when all of these are judged together. At most about one in ten marked ones is luck.
+export function prove(tests) {
+  tests.sort((a, b) => a.p - b.p); let last = -1; tests.forEach((x, i) => { if (x.p <= .1 * (i + 1) / tests.length) last = i })
+  tests.forEach((x, i) => { x.solid = i <= last }); return tests
+}
+// Rounds that show a finding best, from different matches where possible, and only ones that open in 3D.
+export function proof(x, have, n = 3) {
+  const gun = o => x.what === 'pistol' || o.r.n !== 1 && o.r.n !== 13, habit = x.kind === 'habit', strong = habit || x.m > 0, seen = new Set(), from = habit && x.m < 0 ? x.not : x.v
+  const v = from.filter(o => have.has(o.r.id) && (habit || o.won === strong)).sort((a, b) => strong ? a.p - b.p : b.p - a.p)
+  v.sort((a, b) => gun(b) - gun(a)) // pistol rounds only when there is nothing else, unless they are the point
+  const once = v.filter(o => !seen.has(o.r.id) && seen.add(o.r.id)), games = new Set(), spread = once.filter(o => !games.has(o.r.sid) && games.add(o.r.sid))
+  return [...spread, ...once.filter(o => !spread.includes(o))].slice(0, n)
+}
 // Which results stand out from chance, allowing for how many were checked. Everything a page may show is judged together:
 // wide is a second, broader look (the brief adds all maps to one map), and its results carry wide: true.
 export function findings(G, wide) {
   const all = (X, more) => [...X.results.map(x => ({ ...x, ...more, kind: 'result' })), ...X.habits.map(x => ({ ...x, ...more, kind: 'habit' }))]
-  const tests = [...all(G), ...wide ? all(wide, { wide: true }).filter(x => !x.what.startsWith('map:')) : []].filter(x => x.n >= 25 && x.c >= 6).sort((a, b) => a.p - b.p)
-  let last = -1; tests.forEach((x, i) => { if (x.p <= .1 * (i + 1) / tests.length) last = i }) // at most about one in ten of these is luck
-  tests.forEach((x, i) => { x.solid = i <= last })
+  const tests = [...all(G), ...wide ? all(wide, { wide: true }).filter(x => !x.what.startsWith('map:')) : []].filter(enough)
+  prove(tests)
   // a solid result first, then a habit with a proven price, then the rest; weak leads only to fill the list
   const score = x => (x.solid ? 4 : 0) + (x.kind === 'result' ? 1 : 0) + (x.kind === 'habit' && x.price?.confirmed ? 2 : 0) - x.p - (x.wide ? .5 : 0)
   const same = x => (x.what === 'spread_25' ? 'grouped_25' : x.what) + x.s, seen = new Set() // one thing said two ways, or seen on one map and on all: the stronger one is shown

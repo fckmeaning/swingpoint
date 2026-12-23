@@ -5,7 +5,8 @@ import './brief.css'
 import './demo.css'
 import { counted, drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
-import { findings, gather, tidy } from './stats.js'
+import { findings, gather, proof, tidy } from './stats.js'
+import { drawMatchup } from './matchup-view.js'
 import { $, clock, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
 
 const sheet = $('#sheet'), [D, open, utility, operator] = await Promise.all([json('/data/coach.json').then(D => D?.rounds && tidy(D)), json('/data/rounds/index.json', []), json('/data/utility.json'), json('/data/operator.json')])
@@ -43,15 +44,6 @@ function controls() {
 }
 
 // ---------- the three points ----------
-// Rounds that show it best, from different matches where possible, and only ones that open in 3D.
-function proof(x, n = 3) {
-  const gun = o => x.what === 'pistol' || o.r.n !== 1 && o.r.n !== 13
-  const habit = x.kind === 'habit', strong = habit || x.m > 0, seen = new Set(), from = habit && x.m < 0 ? x.not : x.v
-  const v = from.filter(o => have.has(o.r.id) && (habit || o.won === strong)).sort((a, b) => strong ? a.p - b.p : b.p - a.p)
-  v.sort((a, b) => gun(b) - gun(a)) // pistol rounds only when there is nothing else, unless they are the point
-  const once = v.filter(o => !seen.has(o.r.id) && seen.add(o.r.id)), games = new Set(), spread = once.filter(o => !games.has(o.r.sid) && games.add(o.r.sid))
-  return [...spread, ...once.filter(o => !spread.includes(o))].slice(0, n)
-}
 // Where and when it usually happens, if most of it happens in one place.
 function spot(v, wide) {
   const S = wide ? [] : D.maps[F.map]?.sites ?? [], at = v.filter(o => o.at), t = v.map(o => o.t).filter(t => t > 0).sort((a, b) => a - b), n = S.map(() => 0)
@@ -67,7 +59,7 @@ function point(x) {
   const fact = el('p', '', x.kind === 'habit' ? `Counted in ${x.n} ${counted(x.what, x.s)}. Other teams: ${pct(x.peers)}.` : `They win ${pct(x.won)} of these. The odds say ${pct(x.odds)}, so ${signed(x.m)} rounds per 100.`), place = spot(x.v, x.wide); if (place && (x.kind !== 'habit' || x.rate > 0)) fact.append(` Mostly ${place}.`)
   const todo = el('p', 'drill'); todo.append(el('b', '', 'Practise: '), drill(x.what, x.m))
   const ev = el('p', 'ev'); ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, not proven'), `${x.n} rounds, ${x.c} matches, 95% range ${signed(x.m - x.half)} to ${signed(x.m + x.half)}`)
-  const see = proof(x); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. Typical rounds: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
+  const see = proof(x, have); if (see.length) { ev.append(x.kind === 'habit' && !strong ? '. Typical rounds: ' : '. Watch: '); see.forEach((o, i) => ev.append(i ? '; ' : '', watch(o))) }
   return add(li, h, fact, todo, ev)
 }
 function points(F) {
@@ -162,7 +154,8 @@ function draw() {
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, ${DEMO ? 'equipment, the clock and the spike' : 'health, equipment, the clock, the spike and team strength'} before each moment, and what other teams win in the same situation. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck.${DEMO ? ' The odds in this demo do not know how strong a team is.' : ''} Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
+  drawMatchup($('#matchup .mu'), { D, us: US, them: F.team, operator, have, name: team, map: F.map, goMap: m => { if (m === F.map || !mapsOf(F.team).some(x => x[0] === m)) return; F.map = m; location.hash = back() }, round: (o, s) => watch(o).href })
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))
-else { draw(); keepPlace(); addEventListener('hashchange', () => { draw(); scrollTo(0, 0) }) }
+else { $('#matchup').hidden = false; $('#matchup input').onchange = e => document.body.classList.toggle('two', e.target.checked); draw(); keepPlace(); addEventListener('hashchange', () => { draw(); scrollTo(0, 0) }) }
 window.__brief = { D, F }
