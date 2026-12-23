@@ -235,6 +235,33 @@ def replay_indices(rounds, replays, full):
     return sorted(selected)
 
 
+def evidence(r, casts):
+    keys = {key for key,*_ in casts}
+    for t,p,x,y in r['snaps']:
+        if t!=10 or 'operator' not in r['players'][p]['items']:
+            continue
+        team = r['players'][p]['team']
+        for owner in (p,None):
+            keys.add((team,r['map'],'att' if team==r['att'] else 'def',owner,profiles.cell((x,y))))
+    return keys
+
+
+def extra_examples(casts, operators, evidence_by_id, selected):
+    """Greedily cover missing drill-downs, favoring rounds useful in several views."""
+    missing = {(g['team'],g['map'],g['side'],g['agent'],g['ability'],g['origin'],g['start'])
+               for g in casts}
+    missing.update((g['team'],g['map'],g['side'],g['player'],h['origin'])
+                   for g in operators if g['score']=='all' for h in g['holds'])
+    for key in selected:
+        missing.difference_update(evidence_by_id[key])
+    while missing:
+        best = max(evidence_by_id,key=lambda k:len(evidence_by_id[k] & missing))
+        if not missing.intersection(evidence_by_id[best]):
+            raise ValueError(f'No demo replay for {len(missing)} published groups')
+        missing.difference_update(evidence_by_id[best])
+        yield best
+
+
 def generate(root=ROOT):
     rng = random.Random(711)
     root.mkdir(parents=True,exist_ok=True)
@@ -246,7 +273,7 @@ def generate(root=ROOT):
     maps = {name:maps['relay'] for name in arenas}
     season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
-    lows = {}
+    lows, evidence_by_id, reserves = {}, {}, {}
     uses, ops = [], []
     rotation = list(TEAMS)
     schedule = []
@@ -273,7 +300,8 @@ def generate(root=ROOT):
             site = 0 if att=='79' else int(rng.random()<{'80':.9,'81':.5,'82':.25,'83':.86,'84':.12}[att])
             r,tracks = fixture(rng,game,n,att,defense,won,site,fast,arena_name,True,eco)
             raw.append(r)
-            uses.extend(profiles.casts(r,odds,{}))
+            casts = profiles.casts(r,odds,{})
+            uses.extend(casts)
             score[r['win']['team']] += 1
             seen = dict(open=site+2*int(not fast))
             if r['win']['type'].startswith('bomb'):
@@ -285,6 +313,7 @@ def generate(root=ROOT):
             row.update(date=date,patch='demo')
             season['rounds'].append(row)
             key = f'{game}_{n}'
+            evidence_by_id[key] = evidence(r,casts)
             for s,w,flag,_,t,*_ in row['rows']:
                 if flag is not None:
                     habits[r[s],w,s].append((flag,key,t))
@@ -313,6 +342,9 @@ def generate(root=ROOT):
                 save(root/'round.json',replays[i])
             ids.append(key)
             lows[key] = rounds[i]['low'][0]
+        for row,replay in zip(rounds,replays):
+            if not row['open'] and evidence_by_id[row['id']]:
+                reserves[row['id']] = json.dumps(replay,separators=(',',':'),allow_nan=False).encode()
         ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[arena_name],rounds=n))
@@ -322,14 +354,22 @@ def generate(root=ROOT):
                           where=[[key,t] for f,key,t in vals if f]) for (p,w,s),vals in habits.items()]))
     # Leave the reviewed team out of its own reference group.
     reports = [json.loads((root/'matches'/f"{m['id']}.json").read_bytes()) for m in index]
+    operators = profiles.write_operators(root,ops,True)
+    casts = profiles.write(root,uses,True)
+    extras = set(extra_examples(casts,operators,evidence_by_id,ids))
     for report in reports:
+        for row in report['rounds']:
+            key = row['id']
+            if key in extras:
+                row['open'] = True
+                (root/'rounds'/f'{key}.json').write_bytes(reserves[key])
+                ids.append(key)
+                lows[key] = row['low'][0]
         for h in report['habits']:
             peers = [x for other in reports for x in other['habits']
                      if x['team']!=h['team'] and x['what']==h['what'] and x['side']==h['side']]
             h['usual'] = round(h['n']*sum(x['yes'] for x in peers)/sum(x['n'] for x in peers),1)
         save(root/'matches'/f"{report['id']}.json",report)
-    profiles.write_operators(root,ops,True)
-    profiles.write(root,uses,True)
     save(root/'coach.json',season)
     # Only retire obsolete replay files previously emitted by this generator.
     manifest = root/'rounds/index.json'

@@ -66,3 +66,5 @@ GET /api/ready returns HTTP 200 with {"ok":true} when the local model, ratings a
 
 ### Opening replay for a local season
 The final export in `python pipeline/build.py --real --team 79` writes rounds/index.json, round.json and, when supported, headline.json. The opening uses the selected team's side and a round that illustrates the direction of a qualifying result. The same sample and multiple-testing rules apply as on the season page. If there is no qualifying example, the app opens an available replay without a season claim. A team with no replays fails the export and the build names the failed step. Changing --team reruns the final export.
+
+The demo also selects extra replays to cover every published cast group and every overall Operator hold cell. Run python -m pytest tests/test_evidence.py to check them against the indexed 3D events and interpolated positions at 10 seconds. Licensed replay coverage depends on the team exported.
