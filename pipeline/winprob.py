@@ -129,12 +129,45 @@ def ece(y, p, w, bins=15):
     return float(out)
 
 
+def crossfit(sids, X, y, weights):
+    """A fixed estimator avoids selecting a model on the held-out outcomes."""
+    unique, inverse = np.unique(sids, return_inverse=True)
+    count = min(5, len(unique))
+    if count < 2:
+        raise ValueError("Need at least two matches for held-out odds")
+    folds = inverse % count
+    models, predicted = [], np.empty(len(y))
+    for i in range(count):
+        train = folds != i
+        model = Table().fit(X[train], y[train], weights[train])
+        models.append(model)
+        predicted[~train] = model.predict(X[~train])
+    return ({str(s): models[i % count] for i,s in enumerate(unique)}, predicted)
+
+
+def accuracy(sids, y, p, weights, model):
+    from scipy.stats import t
+    unique, groups = np.unique(sids, return_inverse=True)
+    result = dict(matches=len(unique), rounds=round(float(weights.sum())), model=model)
+    for name, values in [('accuracy',(p >= .5) == y), ('brier',(p-y)**2)]:
+        avg = float(np.average(values, weights=weights))
+        g = np.bincount(groups, weights*(values-avg))
+        half = float(t.ppf(.975,len(g)-1)*np.linalg.norm(g)*np.sqrt(len(g)/(len(g)-1))/weights.sum())
+        result[name] = dict(value=avg, low=max(0,avg-half), high=min(1,avg+half))
+    return result
+
+
 def main():
     order, rows = load()
     k = np.array([r[0] for r in rows])
     sid = np.array([r[1] for r in rows])
     y, w = np.array([r[3] for r in rows]), np.array([r[4] for r in rows])
     X = np.array([r[5] for r in rows], dtype=float)
+    held, pred = crossfit(sid, X, y, w)
+    summary = accuracy(sid, y, pred, w, "out-of-fold table")
+    target = ingest.ROOT / "public" / "data" / "accuracy.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(summary), encoding="utf-8")
     present = np.unique(k)
     c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
     tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
@@ -192,16 +225,27 @@ def main():
     report["reliability"] = bins
     won = report["gain_over_table"]["ci95"][0] > 0
     report["shipped"] = "trees" if won else "table"
-    MODEL.write_bytes(pickle.dumps({"kind": report["shipped"], "trees": trees, "cal": cal, "table": table}))
+    MODEL.write_bytes(pickle.dumps({"held": held, "kind": report["shipped"], "trees": trees, "cal": cal, "table": table}))
     REPORT.write_text(json.dumps(report, indent=1), encoding="utf-8")
     print(json.dumps(report, indent=1))
+
+
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def saved():
+    return pickle.loads(MODEL.read_bytes())
 
 
 class Odds:
     """The shipped model: attackers' chance for a state, exact once the round is decided."""
 
-    def __init__(self):
-        m = pickle.loads(MODEL.read_bytes())
+    def __init__(self, sid=None, *, upload=False):
+        m = saved()
+        if sid is not None and (not upload or str(sid) in m["held"]):
+            self.kind, self.table = "table", m["held"][str(sid)]
+            return
         self.kind, self.trees, self.cal, self.table = m["kind"], m["trees"], m["cal"], m["table"]
 
     def many(self, sts, elo=0.0):

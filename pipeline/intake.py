@@ -157,8 +157,9 @@ def chunk(job):
     global _kit
     from threadpoolctl import threadpool_limits
     sid, elo, games, rounds = job
-    _kit = _kit or (winprob.Odds(), export_round.ratings(), {})
-    odds, rate, lands = _kit
+    _kit = _kit or (export_round.ratings(), {})
+    rate, lands = _kit
+    odds = winprob.Odds(sid, upload=True)
     name, out = rounds[0]["map"], []
     if name not in lands:
         lands[name] = export_round.Ground(name) if (ingest.ROOT / ".derived" / f"{name}.solid.npy").exists() else None

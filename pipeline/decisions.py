@@ -178,7 +178,7 @@ def one(job):
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
         return []
-    _odds = _odds or winprob.Odds()
+    _odds = winprob.Odds(sid)
     rows = []
     jobs = defaultdict(list)
     for r in pickle.loads(path.read_bytes()):

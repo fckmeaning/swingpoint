@@ -67,16 +67,16 @@ def one(job):
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
         return []
-    _odds = _odds or winprob.Odds()
+    _odds = winprob.Odds(sid)
     with threadpool_limits(1):
         return rows_of(sid, elo, pickle.loads(path.read_bytes()), _odds)
 
 
-def rows_of(sid, elo, rounds, odds):
+def rows_of(sid, elo, rounds, odds, observe=decisions.everything):
     out = []
     for r in rounds:
         P, d = r["players"], elo.get(r["att"], 0) - elo.get(r["def"], 0)
-        found, seen = decisions.everything(r)
+        found, seen = observe(r)
         rows = [(s, n, None, st, t, at, None) for s, n, st, t, at in scan(r)] + found
         kills = [e for e in r["events"] if e["kind"] == "kill" and decisions_foes(P, e)]
         q = odds.many([r["start"]] + [x[3] for x in rows] + [e["before"] for e in kills] + [e["after"] for e in kills], d)
@@ -150,16 +150,52 @@ def plans():
     headline(D)
 
 
-def headline(D, team="79", what="clutch", side="def"):
-    """The one finding the opening screen shows, computed the same way as on the coach page."""
-    v = [(r["won"] == (side == "att"), x[3], r["sid"]) for r in D["rounds"] if r[side] == team for x in r["rows"] if x[0] == side and x[1] == what]
-    won, odds, match = (np.array(x) for x in zip(*v))
-    m, se = mean(won - odds, match)
-    c = len(set(match))
-    half = (1.96 + 2.4 / max(0.2, c - 2)) * se
-    out = {"team": D["teams"][team], "what": what, "side": side, "rounds": len(v), "matches": c, "won": round(float(won.mean()), 4), "odds": round(float(odds.mean()), 4), "gain": round(float(m), 4), "half": round(float(half), 4)}
-    (OUT.parent / "headline.json").write_text(json.dumps(out), encoding="utf-8")
-    print(out)
+def headline(D, destination=None):
+    """Match coach.js's unfiltered family of situations, maps and habits."""
+    from collections import defaultdict
+    from math import erfc, sqrt
+    groups, totals = defaultdict(list), defaultdict(lambda: np.zeros(2))
+    for r in D["rounds"]:
+        rows = r["rows"] + [[side, "map:"+r["map"], None, p] for side,p in
+                            (("att",r["p0"]),("def",1-r["p0"]))]
+        for side, what, flag, odds, *_ in rows:
+            team = r[side]
+            groups[team,what,side].append((r["sid"],r["map"],flag,odds,r["won"]==(side=="att")))
+            if flag is not None:
+                for arena in (r["map"],"*"):
+                    for owner in (team,None):
+                        totals[owner,what,side,arena] += (flag,1)
+    tests = defaultdict(list)
+    for (team,what,side), rows in groups.items():
+        sid, maps, flag, odds, won = map(np.asarray,zip(*rows))
+        c = len(set(sid))
+        if len(rows)<25 or c<6:
+            continue
+        habit = flag[0] is not None
+        if habit:
+            def baseline(arena):
+                for key in (arena,"*"):
+                    a,n = totals[None,what,side,key]-totals[team,what,side,key]
+                    if n>=20 or key=="*":
+                        return a/max(n,1)
+            won,odds = flag,np.array([baseline(m) for m in maps])
+        m,se = mean(won-odds,sid)
+        half = (1.96+2.4/(c-2))*se
+        p = erfc(abs(m)*1.96/(half*sqrt(2))) if half else 1.
+        result = dict(team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
+                      won=float(won.mean()),odds=float(odds.mean()),gain=float(m),half=float(half))
+        tests[team].append((p,habit,result))
+    eligible = []
+    for family in tests.values():
+        family.sort(key=lambda x:x[0])
+        limit = max((i for i,(p,_,_) in enumerate(family,1) if p<=.1*i/len(family)),default=0)
+        eligible.extend((p,x) for p,habit,x in family[:limit] if not habit)
+    dest = destination or OUT.parent / "headline.json"
+    if not eligible:
+        dest.unlink(missing_ok=True)
+        return
+    _, out = min(eligible,key=lambda pair:(pair[0],-abs(pair[1]["gain"])))
+    dest.write_bytes(json.dumps(out).encode())
 
 
 def mean(x, cluster):
