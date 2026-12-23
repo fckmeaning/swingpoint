@@ -6,6 +6,7 @@ import pytest
 import build
 import demo
 import export_round
+from test_demo import alike
 
 
 def test_team_export_uses_eligible_playable_round(tmp_path,monkeypatch):
@@ -49,7 +50,7 @@ def test_team_export_uses_eligible_playable_round(tmp_path,monkeypatch):
     export_round.team(tid)
     index = json.loads((data/'rounds/index.json').read_bytes())
     assert index == sorted(selected)
-    assert json.loads((data/'headline.json').read_bytes()) == expected
+    assert alike(json.loads((data/'headline.json').read_bytes()),expected)
     replay = json.loads((data/'round.json').read_bytes())
     assert replay['home']==replay[expected['side']]==tid
     assert (replay['winner']==tid)==(expected['gain']>0)

@@ -1,13 +1,53 @@
 import json
+import math
 from pathlib import Path
+from PIL import Image
 import demo
+
+
+def alike(a, b):
+    """The same data. Another system may differ in a number's last digits, never in more."""
+    if isinstance(a,dict) and isinstance(b,dict):
+        return list(a)==list(b) and all(alike(a[k],b[k]) for k in a)
+    if isinstance(a,list) and isinstance(b,list):
+        return len(a)==len(b) and all(map(alike,a,b))
+    if isinstance(a,float) and isinstance(b,float):
+        return math.isclose(a,b,rel_tol=1e-9,abs_tol=1e-9)
+    return type(a) is type(b) and a==b
+
+
+def same_file(p, q):
+    a,b = p.read_bytes(),q.read_bytes()
+    if a==b:
+        return True
+    if p.suffix=='.json':
+        return alike(json.loads(a),json.loads(b))
+    if p.suffix=='.png':  # compression differs between systems, the picture does not
+        with Image.open(p) as x, Image.open(q) as y:
+            return (x.mode,x.size,x.tobytes())==(y.mode,y.size,y.tobytes())
+    return False
+
+
+def test_same_file_allows_only_what_systems_change(tmp_path):
+    a,b = tmp_path/'a.json',tmp_path/'b.json'
+    a.write_text('{"x":[0.08596883804644277,1]}'); b.write_text('{"x":[0.08596883804644276,1]}')
+    assert same_file(a,b)
+    for other in ('{"x":[0.08597,1]}','{"x":[0.08596883804644277,2]}','{"y":[0.08596883804644277,1]}','{"x":[0.08596883804644277]}'):
+        b.write_text(other)
+        assert not same_file(a,b)
+    a,b = tmp_path/'a.png',tmp_path/'b.png'
+    picture = Image.linear_gradient('L')
+    picture.save(a,compress_level=1); picture.save(b,compress_level=9)
+    assert a.read_bytes()!=b.read_bytes() and same_file(a,b)
+    picture.putpixel((3,3),200); picture.save(b)
+    assert not same_file(a,b)
 
 
 def test_contract(tmp_path):
     demo.generate(tmp_path)
     assert {p.relative_to(tmp_path) for p in tmp_path.rglob('*')} == {p.relative_to(demo.ROOT) for p in demo.ROOT.rglob('*')}
-    for p in tmp_path.rglob('*.*'):
-        assert p.read_bytes() == (demo.ROOT / p.relative_to(tmp_path)).read_bytes(), p
+    changed = [str(p.relative_to(tmp_path)) for p in tmp_path.rglob('*') if p.is_file() and not same_file(p,demo.ROOT/p.relative_to(tmp_path))]
+    assert not changed, (len(changed),changed[:9])
     doc = (demo.ROOT.parent/'docs/DATA.md').read_text(encoding='utf8')
     for line in doc.splitlines():
         if not line.startswith('| ') or '.json ' not in line:

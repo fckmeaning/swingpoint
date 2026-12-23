@@ -1,6 +1,6 @@
 # SwingPoint data contract
 
-Run `python pipeline/demo.py` to regenerate demo/ (about 40 seconds; the seed is in the file and gives the same bytes every time). Serve its contents at /data/ in demo mode. Everything there is fictional, including Relay, its arena geometry, and the odds. Never mix it with a licensed build. IDs are strings. Times are seconds since round start except match t0 (seconds since the first round). Probabilities and deltas are fractions from attack's perspective unless specified. Coordinates are metres. Dates use YYYY-MM-DD. Fields below are required at the file root (arrays describe their elements).
+Run `python pipeline/demo.py` to regenerate demo/ (about 40 seconds; the seed is in the file and gives the same data every time; another system may differ in a number's last digits and in how pictures are compressed). Serve its contents at /data/ in demo mode. Everything there is fictional, including Relay, its arena geometry, and the odds. Never mix it with a licensed build. IDs are strings. Times are seconds since round start except match t0 (seconds since the first round). Probabilities and deltas are fractions from attack's perspective unless specified. Coordinates are metres. Dates use YYYY-MM-DD. Fields below are required at the file root (arrays describe their elements).
 
 | File | Fields | Example |
 | --- | --- | --- |
