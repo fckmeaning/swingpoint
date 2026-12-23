@@ -25,7 +25,8 @@ PISTOL, ECO, FULL = (1, 13), 12000, 19000  # rounds; team loadout value
 
 def scan(r):
     """(side, situation, state, time, place)"""
-    P, out, ev = r["players"], [], r["events"]
+    P, out = r["players"], []
+    ev = [e for e in r["events"] if "final" not in e["before"]]  # a kill after the spike has decided the round is no situation
     side = {p: "att" if v["team"] == r["att"] else "def" for p, v in P.items()}
     load = {s: r["start"][f"{s}_load"] for s in ("att", "def")}
     other = {"att": "def", "def": "att"}

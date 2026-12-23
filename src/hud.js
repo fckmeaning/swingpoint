@@ -82,8 +82,8 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     if (e.trade) parts.push('It answers a teammate’s death within 5 seconds.')
     if (e.kind === 'kill' && e.credit.some(c => c[0] === e.actor && c[1] === 'utility')) parts.push('The ability itself got the kill.')
     if (e.assists?.length) parts.push(`${e.assists.map(name).join(' and ')} set it up.`)
-    if (e.kind === 'explode') { const left = c[us === R.att ? 1 : 0]; parts.push(left ? `${left} ${left === 1 ? 'defender was' : 'defenders were'} alive and could not defuse in time.` : 'No defender was left to defuse.') }
-    if (e.kind === 'defuse_start') parts.push(c[us === R.att ? 0 : 1] ? 'Only a kill can stop it now.' : 'No attacker is left to stop it.')
+    if (e.kind === 'explode') { const left = c[us === R.att ? 1 : 0]; parts.push(left ? `${left} ${left === 1 ? 'defender was' : 'defenders were'} alive and ${R.events.some(x => x.kind === 'defuse_start') ? 'did not finish a defuse' : 'did not try to defuse'}.` : 'No defender was left to defuse.') }
+    if (e.kind === 'defuse_start') parts.push(c[us === R.att ? 0 : 1] ? 'Only a kill or letting go can stop it now.' : 'No attacker is left to stop it.')
     if (e.kind === 'defuse' && settled(e)) parts.push('Nobody stopped it.')
     if (e.kind === 'plant') parts.push('The clock now works for the attackers.')
     if (over && i === beats.length - 1) parts.push(`${R.teams[R.winner]} win the round ${HOW[R.how] || ''}.`)

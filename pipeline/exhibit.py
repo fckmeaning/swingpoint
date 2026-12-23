@@ -2,7 +2,7 @@
 
 Nothing decides the winner beforehand. Teams differ by a few habits and strengths (STYLE), and the round follows from them.
 Positions are feed metres: attackers start near x = -35, plant areas are at x = 16, y = -18 and 18.
-Usage: python exhibit.py   refits the demo odds on neutral rounds and prints how well they hold.
+Usage: python exhibit.py   refits the demo odds on rounds of the whole league and prints how well they hold.
 """
 import random
 from math import exp, hypot, log
@@ -10,8 +10,8 @@ from math import exp, hypot, log
 SITES = [[16, -18], [16, 18]]
 AGENTS = ['jett', 'omen', 'sova', 'sage', 'cypher']
 NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft Pine Fern Moss Leaf Oak Dawn Beamlet Dusk Luna Nova Axis Flux Comet Ring Zenith'.split()
-CLOSE = 5  # metres
-EAGER, HOLD, STAY = 0, -.12, .02  # readiness to plant, and what holding an area is worth before and after the plant
+CLOSE, SEEN = 5, 18  # metres
+EAGER, HOLD, STAY = 0, -.2, -.05  # readiness to plant, and what holding an area is worth before and after the plant
 FUSE, DEFUSE, PLANT, LIMIT, SPEED = 45, 7, 4, 100, 5.2
 EDGE = [(-40, -40, 40, -38), (-40, 38, 40, 40), (-40, -38, -38, 38), (38, -38, 40, 38)]
 # Walls and cover as x0, y0, x1, y1. Every lane keeps a doorway to its plant area.
@@ -117,10 +117,10 @@ def ground(name):
 class Odds:
     """The demo's own rule, fitted by fit() to rounds of the whole league. It knows people, kit, spike, defuse and clock, not who plays."""
     kind = 'Demo rule'
-    BEFORE, AFTER, TAP = (0.116, 2.831, 0.436), (0.812, 2.556, 0.292), 0.453
+    BEFORE, AFTER, TAP = (0.154, 2.852, 0.547), (0.746, 2.273, 0.424), 0.469
 
     # correction for an exact player count, as '4v5' before and '4x5' after the plant
-    CELL = {'1v1': -0.4, '1v2': 0.17, '1v3': 0.18, '1v4': 0.53, '1v5': -0.02, '1x1': -0.5, '1x2': 0.13, '1x3': 0.29, '1x4': 0.34, '1x5': -0.03, '2v1': -0.48, '2v2': 0.04, '2v3': 0.02, '2v4': 0.12, '2v5': 0.05, '2x1': -0.89, '2x2': -0.35, '2x3': -0.07, '2x4': 0.39, '2x5': 0.2, '3v1': -0.91, '3v2': -0.59, '3v3': -0.25, '3v4': -0.08, '3v5': 0.05, '3x1': -0.72, '3x2': -0.26, '3x3': -0.1, '3x4': -0.01, '3x5': -0.01, '4v1': -0.21, '4v2': -0.28, '4v3': -0.31, '4v4': -0.06, '4v5': 0.08, '4x1': -0.23, '4x2': -0.28, '4x3': -0.03, '4x4': -0.07, '4x5': -0.05, '5v1': -0.38, '5v2': -0.38, '5v3': 0.11, '5v4': 0.23, '5x1': -0.1, '5x2': -0.09, '5x3': 0.29, '5x4': 0.2, '5x5': 0.53}
+    CELL = {'1v1': 0.02, '1v2': 0.51, '1v3': 0.64, '1v4': 0.53, '1v5': 0.62, '1x1': -0.49, '1x2': -0.25, '1x3': 0.1, '1x4': 0.2, '1x5': 0.38, '2v1': -0.53, '2v2': -0.3, '2v3': 0.1, '2v4': 0.13, '2v5': 0.15, '2x1': -0.77, '2x2': -0.45, '2x3': -0.02, '2x4': 0.14, '2x5': 0.15, '3v1': -0.8, '3v2': -0.44, '3v3': -0.32, '3v4': -0.15, '3v5': -0.08, '3x1': -0.87, '3x2': -0.36, '3x3': -0.13, '3x4': 0.0, '3x5': 0.0, '4v1': -0.0, '4v2': -0.18, '4v3': -0.32, '4v4': -0.11, '4v5': 0.09, '4x1': -0.11, '4x2': -0.06, '4x3': -0.11, '4x4': 0.03, '4x5': 0.12, '5v1': -0.47, '5v2': 0.25, '5v3': 0.36, '5v4': 0.21, '5x1': -0.39, '5x2': 0.22, '5x3': 0.17, '5x4': 0.08, '5x5': -0.14}
 
     @staticmethod
     def shape(s):
@@ -307,6 +307,7 @@ class Round:
             for _, p, q in near:
                 if self.land.clear(p, q, .1):
                     return a, d, {a: p, d: q}
+        self.odd = True  # nobody can see anybody: play the round again
         return a, d, {a: A[0], d: D[0]}
 
     def duel(self, t, attackers, defenders, first=False, bonus=0.):
@@ -329,6 +330,7 @@ class Round:
     # ----- the round -----
     def play(self):
         rng, (sa, sd) = self.rng, self.style
+        self.odd = False  # something nobody would do
         back, cross, middle = CROSS[self.arena]
         site = int(rng.random() >= sa['area'])
         sign = 1 if site else -1
@@ -460,8 +462,10 @@ class Round:
                             self.go(p, max(t + .5, self.free(p)), [self.spot(FAR_HOLDS, site, i)], face=1)
                             continue
                         self.go(p, max(t + .5, self.free(p) if self.free(p) < t + 4 else t + .5), [self.spot(self.holds, site, i)], face=1)
-                    for p in there:  # the defence gives up the area and waits for help
-                        self.go(p, t + rng.uniform(.3, 1.4), [(31 + rng.uniform(-2, 3), rng.uniform(13, 24) * sign)], face=-1)
+                    planter = self.at(carrier, begin)
+                    for p in self.D:  # the defence gives up the area and waits for help, out of the planter's sight
+                        if p in there or post[p] == site:
+                            self.go(p, t + rng.uniform(.3, 1), [self.cover(p, t, planter, sign)], face=-1)
                     down = begin + PLANT
                     if len(there) and rng.random() < .3:  # someone peeks while the spike goes down
                         moment = begin + rng.uniform(.8, PLANT - .6)
@@ -471,6 +475,7 @@ class Round:
                     if not self.D:
                         return self.finish(self.events[-1]['t'], 'opponentEliminated', True)
                     if down < LIMIT:
+                        self.odd = self.odd or self.ignored(carrier, begin, down)
                         t = self.event(down, 'plant', carrier)
                         continue
             if not here or not there:  # nobody to fight yet
@@ -500,6 +505,21 @@ class Round:
             if self.free(p) < t - 1 and self.at(p, t)[0] < 4:
                 self.go(p, t, [self.spot(self.holds, site, i)], 3.4, face=1)
 
+    def cover(self, p, t, seen_from, sign):
+        """A near place behind the area that the planter cannot see."""
+        x, y = self.at(p, t)
+        spots = [(self.rng.uniform(24, 37), self.rng.uniform(3, 26) * sign) for _ in range(60)]
+        good = [q for q in spots if self.land.free(q) and not self.land.clear(q, seen_from, -.7)]  # with room to spare at the corner
+        return min(good or [(37, 3 * sign)], key=lambda q: hypot(q[0] - x, q[1] - y) + (9 if hypot(q[0] - seen_from[0], q[1] - seen_from[1]) < 8 else 0))
+
+    def ignored(self, planter, begin, down):
+        """A living defender who watches most of a plant from close by and does nothing."""
+        for p in self.D:
+            seen = [hypot(a[0] - b[0], a[1] - b[1]) < SEEN and self.land.clear(a, b, -.5) for a, b in ((self.at(planter, u), self.at(p, u)) for u in (begin + PLANT * k / 8 for k in range(9)))]
+            if sum(seen) * PLANT / 8 >= 2:
+                return True
+        return False
+
     def after_plant(self, t, site, sign, rotate, ready):
         rng, plant = self.rng, self.now['plant']
         rotate(t)
@@ -517,12 +537,13 @@ class Round:
             if not self.D or not self.A:
                 give_up = False
         t += rng.uniform(4, 9)
-        if not give_up and self.D and rng.random() < .68:  # clear the way with an ability
-            p = min(self.D, key=lambda q: (q[-1] not in '123', self.free(q)))
-            self.cast(max(t - rng.uniform(1, 3), plant + 1), p, {'1': 'paranoia', '2': 'recon-bolt', '3': 'slow-orb'}.get(p[-1], 'cyber-cage' if p[-1] == '4' else 'cloudburst'), 16)
+        clear = not give_up and self.D and rng.random() < .68
         for i, p in enumerate(self.D):  # closer to the spike, together
             if self.free(p) < t + 3:
                 self.go(p, max(t - 2.5, self.free(p)), [(26 + rng.uniform(-2.5, 3), rng.uniform(13, 24) * sign)], 3.6, face=-1)
+        if clear:  # clear the way with an ability
+            p = min(self.D, key=lambda q: (q[-1] not in '123', self.free(q)))
+            self.cast(max(t - rng.uniform(1, 3), plant + 1), p, {'1': 'paranoia', '2': 'recon-bolt', '3': 'slow-orb'}.get(p[-1], 'cyber-cage' if p[-1] == '4' else 'cloudburst'), 16)
         spike = self.spike
         while True:
             left, need = plant + FUSE - t, Odds.need(self.now)
@@ -537,7 +558,9 @@ class Round:
                     if self.free(p) < t + 3:
                         self.go(p, max(t, self.free(p)), [(36, self.at(p, t)[1] * .9)], face=1)
                 return self.finish(plant + FUSE, 'bombExploded', True)
-            if near and (not self.A or len(self.A) <= 2 and rng.random() < .13):
+            ahead = len(self.D) > len(self.A)
+            hurry = ahead and left < need + 9  # more people and little time: somebody has to try
+            if near and (not self.A or hurry or len(self.A) <= 2 and rng.random() < .13):
                 p = min(near, key=lambda q: hypot(self.at(q, t)[0] - spike[0], self.at(q, t)[1] - spike[1]))
                 begin = self.go(p, t + .3 if not self.A else max(t + .3, self.free(p)), [(spike[0] + .9, spike[1])], face=-1)
                 if plant + FUSE - begin < need + .2:
@@ -555,7 +578,8 @@ class Round:
                 t += 1
                 continue
             t, *_ = self.duel(t, self.A[:], near, bonus=.12)
-            t += rng.uniform(.9, 3.4) if rng.random() < .45 else rng.uniform(3, 9)
+            wait = rng.uniform(.9, 3.4) if rng.random() < .45 else rng.uniform(3, 9)
+            t += min(wait, max(.6, plant + FUSE - t - need - 7)) if len(self.D) > len(self.A) else wait
 
     def finish(self, t, how, won, actor=None):
         kind = dict(bombExploded='explode', bombDefused='defuse', timeExpired='timeout').get(how)
@@ -610,7 +634,7 @@ class Round:
 def play(rng, game, n, att, defense, arena, money, styles=STYLE):
     for _ in range(30):  # play it again when two enemies ignored each other
         r = Round(rng, att, defense, arena, money, styles).play()
-        if not r.crowded():
+        if not r.odd and not r.crowded():
             break
     return r.out(game, n)
 
@@ -644,6 +668,9 @@ def fit():
     from sklearn.linear_model import LogisticRegression
     with ProcessPoolExecutor(4) as pool:
         *train, test = pool.map(sample, range(5))
+    print('the rule as it is')
+    check(test)
+    print('fitted again')
     rows, tap = dict(before=[], after=[]), []
     for S, won in (x for part in train for x in part):
         for s in S:
@@ -661,7 +688,7 @@ def fit():
         m = LogisticRegression().fit(v[:, :2], v[:, 2], sample_weight=100 * v[:, 3])
         print(name.upper(), tuple(round(float(x), 3) for x in (*m.intercept_, *m.coef_[0])))
         setattr(Odds, name.upper(), (float(m.intercept_[0]), *map(float, m.coef_[0])))
-    Odds.TAP = float(np.mean(tap))
+    Odds.TAP, Odds.CELL = float(np.mean(tap)), {}  # the corrections are measured against the bare rule
     cells, rule, logit = {}, Odds(), lambda q: log(q / (1 - q))
     for S, won in (x for part in train for x in part):
         for s in S:

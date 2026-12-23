@@ -152,3 +152,39 @@ def test_map_result_is_compared_with_the_other_teams(tmp_path):
     for r in rounds:  # and the same for a situation
         r.update(p0=.8,rows=[['att','eco',None,.5]])
     assert coach.headline(data,tmp_path/'h.json') is None
+
+
+def test_nobody_ignores_a_plant_or_an_open_defuse():
+    # From the published files: x and z of the 3D replays, walls as drawn.
+    from bisect import bisect_right
+    ids, watched, idle, plants = json.loads((demo.ROOT/'rounds/index.json').read_bytes()), [], [], 0
+    def at(track,t):
+        i = min(max(bisect_right([p[0] for p in track],t)-1,0),len(track)-2)
+        a,b = track[i],track[i+1]
+        u = min(1,max(0,(t-a[0])/(b[0]-a[0] or 1)))
+        return a[1]+(b[1]-a[1])*u, a[3]+(b[3]-a[3])*u
+    for key in ids[::3]:
+        r = json.loads((demo.ROOT/'rounds'/f'{key}.json').read_bytes())
+        plant = next((e for e in r['events'] if e['kind']=='plant'),None)
+        if not plant:
+            continue
+        plants += 1
+        dead = {e['target']:e['t'] for e in r['events'] if e['kind']=='kill'}
+        land = exhibit.ground(r['map'])
+        turn = lambda q: (-q[1],q[0])  # back to the simulator's own (x, y)
+        for p,v in r['players'].items():
+            if v['team']==r['att'] or dead.get(p,1e9)<plant['t']:
+                continue
+            seen = 0
+            for k in range(9):
+                t = plant['t']-4+k/2
+                a,b = turn(at(r['tracks'][plant['actor']],t)),turn(at(r['tracks'][p],t))
+                seen += np.hypot(a[0]-b[0],a[1]-b[1])<17 and land.clear(a,b,.1)
+            if seen>=7:
+                watched.append((key,p))
+        if r['how']=='bombExploded' and not any(e['kind']=='defuse_start' for e in r['events']):
+            left = {s:sum((v['team']==r['att'])==(s=='att') and p not in dead for p,v in r['players'].items()) for s in ('att','def')}
+            if left['def']>left['att'] and plant['t']+45-max(plant['t'],*dead.values())>13:
+                idle.append(key)
+    assert plants>100 and not watched
+    assert len(idle)<=plants/100, idle

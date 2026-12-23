@@ -86,8 +86,8 @@ These numbers were measured on the real data before the latest changes to the od
 
 ## Art and licences
 
-Code is under the [MIT licence](LICENSE). The base bodies and animations are by [Quaternius](https://quaternius.com), and the textures and sky are from [Poly Haven](https://polyhaven.com); both are CC0. Outfits, weapons and effects are original, made in Blender with `art/`. To rebuild the models, put the Quaternius packs in `assets-src/q`, set `BLENDER` to the Blender program and run `scripts/heroes.py`. The font is Overpass, under the SIL Open Font License.
+Code is under the [MIT licence](LICENSE). The base bodies and animations are by [Quaternius](https://quaternius.com), and the textures and sky are from [Poly Haven](https://polyhaven.com); both are CC0. Outfits, weapons and effects are original, made in Blender with `art/`. To rebuild the models, put the Quaternius packs in `assets-src/q`, set `BLENDER` to the Blender program and run `scripts/heroes.py`. The font is Overpass, under the [SIL Open Font License](public/licences/overpass.txt).
 
-Built with AI assistance from Claude Code.
+Built with AI assistance from Claude Code, Codex and Antigravity.
 
 This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

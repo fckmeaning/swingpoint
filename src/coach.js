@@ -160,7 +160,7 @@ function drawRounds(G, sel) {
   let v, title
   if (sel) { const bad = sel.kind !== 'habit' && sel.m < 0; v = [...sel.v]; title = sel.yesOnly || sel.habit ? 'Rounds where it happened' : bad ? 'Rounds that got away' : 'Rounds won from the worst odds'
     if (!sel.habit) v = v.filter(x => x.won !== bad).sort((a, b) => bad ? b.p - a.p : a.p - b.p); else v.sort((a, b) => b.p - a.p || a.won - b.won).sort((a, b) => a.won - b.won) }
-  else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v.map(o => ({ ...o, what: x.what }))).filter(x => x.won).sort((a, b) => a.p - b.p) }
+  else { title = 'Closest escapes'; v = G.results.filter(x => ['down_first', 'retake', 'clutch', 'after_plant'].includes(x.what)).flatMap(x => x.v.map(o => ({ ...o, what: x.what }))).filter(x => x.won && x.p < .25).sort((a, b) => a.p - b.p) }
   const seen = new Set(); v = v.filter(x => !seen.has(x.r.id) && seen.add(x.r.id)); v = [...v.filter(x => have.has(x.r.id)), ...v.filter(x => !have.has(x.r.id))]; const total = v.length // rounds you can open come first
   $('#hr').textContent = total ? `${title}: ${Math.min(8, total)} of ${total}` : 'No such rounds in these filters'
   $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `${pct(x.p)} ${WHEN[x.what ?? sel?.what] ?? 'at that moment'}`)))

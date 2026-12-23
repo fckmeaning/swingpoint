@@ -128,14 +128,17 @@ function setup(G) {
   const count = R => { const n = {}; for (const r of R) if (r.seen.setup) n[r.seen.setup] = (n[r.seen.setup] || 0) + 1; return [n, Object.values(n).reduce((a, b) => a + b, 0)] }
   const [mine, n] = count(G.rounds.filter(x => x.s === 'def').map(x => x.r)), [others, m] = count(D.rounds.filter(r => r.map === F.map && r.def !== F.team)); if (n < 10) return []
   const [key, most] = Object.entries(mine).sort((a, b) => b[1] - a[1])[0], at = key.split(',').map(Number), rest = 5 - at.reduce((a, b) => a + b, 0)
-  return [`At 20 s, usually ${at.map((k, i) => `${k} at area ${i + 1}`).join(', ')}${rest ? `, ${rest} between` : ''} (${pct(most / n)} of ${n} rounds${m ? `, other teams ${pct((others[key] || 0) / m)}` : ''}).`]
+  // far from what others do: the part of the page to plan from
+  const own = m && n >= 30 && most / n - (others[key] || 0) / m >= .2
+  return [own, `At 20 s, usually ${at.map((k, i) => `${k} at area ${i + 1}`).join(', ')}${rest ? `, ${rest} between` : ''} (${pct(most / n)} of ${n} rounds${m ? `, other teams ${pct((others[key] || 0) / m)}` : ''}).`]
 }
 // How they defend this map, from what the season counts: where first contact comes, and how they spread.
 function hold(G) {
   const habit = k => G.habits.find(x => x.key === k + '|def' && x.n >= 10), all = G.rounds.filter(x => x.s === 'def').flatMap(x => x.r.rows.filter(q => q[0] === 'def' && q[1] === 'dry_defence').map(q => ({ at: q[5], t: q[4] }))), place = spot(all), say = place ? [`First contact is mostly ${place}.`] : []
-  say.unshift(...setup(G))
+  const [own, usual] = setup(G); if (usual) say.unshift(usual)
   for (const [k, what] of [['empty_site_15', 'A plant area is empty at 15 s']]) { const x = habit(k); if (x && !(Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995))) say.push(`${what} in ${pct(x.rate)} of ${x.n} rounds, other teams ${pct(x.peers)}.`) }
-  return say.length ? el('p', 'hold', say.join(' ')) : ''
+  if (!say.length) return ''
+  const p = el('p', 'hold'); p.append(...own ? [el('b', '', say.shift()), ' '] : [], say.join(' ')); return p
 }
 
 // ---------- the page ----------
@@ -157,7 +160,7 @@ function draw() {
     const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
     paper.style.setProperty('--row', Math.max(14, Math.min(23, Math.floor(218 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
-  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment, and what other teams win in the same situation. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
+  const how = el('p', 'how', `Odds count players alive, ${DEMO ? 'equipment, the clock and the spike' : 'health, equipment, the clock, the spike and team strength'} before each moment, and what other teams win in the same situation. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck.${DEMO ? ' The odds in this demo do not know how strong a team is.' : ''} Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))

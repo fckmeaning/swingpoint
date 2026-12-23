@@ -53,7 +53,7 @@ def utility(rows):
 
 def write(root, rows, demo=False):
     result = dict(demo=demo,groups=list(utility(rows)))
-    (root/'utility.json').write_bytes(json.dumps(result,separators=(',',':')).encode())
+    (root/'utility.json').write_bytes(json.dumps(json.loads(json.dumps(result),parse_float=lambda x:round(float(x),9)),separators=(',',':')).encode())  # the same on every computer
     return result['groups']
 
 

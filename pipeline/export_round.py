@@ -81,7 +81,10 @@ def analyse(r, odds, elo):
         else:
             clock += d
             if e["kind"] in ("defuse_start", "defuse_stop"):
-                begun = (who, d) if e["kind"] == "defuse_start" else None
+                if e["kind"] == "defuse_start":
+                    begun = (who, d)
+                elif begun and begun[0] == who:  # a late stop from someone else changes nothing
+                    begun = None
         out.append(row)
     clock += y - last
     mine = sum(sum(v.values()) * side[pid] for pid, v in swing.items() if pid)

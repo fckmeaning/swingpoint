@@ -9,7 +9,7 @@ const RAW = /\.(zst|jsonl|pkl|parquet|sqlite|duckdb|npy|csv|part|gz|bz2|xz|7z|zi
 const BUILT = /(^|\/)((coach|headline|ratings|round)\.json|[\w-]+\.(mesh|map|sites)\.json|[\w-]+\.(mesh|grid|tops)\.bin|[\w-]+\.(plan|light)\.png)$/i
 
 // All a published build may hold outside data/. Anything else is a stray copy, whatever it is called.
-const SITE = /^((index|coach|brief|match)\.html|assets\/[\w.-]+\.(js|css|woff2)|models\/\w+\.glb|tex\/\w+\.(jpg|png|hdr))$/
+const SITE = /^((index|coach|brief|match)\.html|assets\/[\w.-]+\.(js|css|woff2)|models\/\w+\.glb|tex\/\w+\.(jpg|png|hdr)|licences\/overpass\.txt)$/
 // What match data looks like in any file, whatever its name or quotes: many match ids, or a win-chance curve.
 const looksReal = f => { const text = readFileSync(f, 'latin1'); return (text.match(/\bsid["'`]?\s*:\s*["'`][\w-]+["'`]/g)?.length ?? 0) >= 10 || /\bcurve["'`]?\s*:\s*\[(\s*\[\s*[\d.]+\s*,\s*[\d.]+\s*\]\s*,?){10}/.test(text) }
 const REAL = '(ascent|bind|haven|split|icebox|breeze|fracture|pearl|lotus|sunset|abyss|corrode)'

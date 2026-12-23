@@ -247,7 +247,7 @@ def generate(root=ROOT):
         teams = {p:TEAMS[p] for p in pair}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[name],rounds=len(raw)))
         reports.append(dict(id=game,home=season['home'],teams=teams,date=date,known=True,whole=True,demo=True,
-             games=[dict(id=game,map=name,n=1,score=score)],players=names,abilities=True,rounds=rounds,
+             games=[dict(id=game,map=name,n=1,score={t:score[t] for t in pair})],players=names,abilities=True,rounds=rounds,
              habits=[dict(team=p,what=w,side=s,yes=sum(x[0] for x in vals),n=len(vals),usual=0,
                           where=[[key,t] for f,key,t in vals if f]) for (p,w,s),vals in habits.items()]))
     season['players'] = coach.signed(season['rounds'])
