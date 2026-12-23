@@ -327,7 +327,7 @@ def generate(root=ROOT):
                     direction = -e['view'][0]
                     to = [e['cast'][0],0,-23 if direction<0 else -16]
                     e.update(view=[0,0,direction],family=utility.KIND[e['ability']],to=to,how='demo',path=[e['cast'],to])
-            data = dict(demo=True,home='79' if '79' in pair else pair[0],series=game,map=arena_name,round=n,date=date,patch='demo',teams=teams,
+            data = dict(demo=True,home=season['home'],series=game,map=arena_name,round=n,date=date,patch='demo',teams=teams,
                         winner=r['win']['team'],how=r['win']['type'],end=r['win']['t'],model=odds.kind,p0=p0,
                         clock=round(clock,4),curve=export_round.curve(r,odds,0),events=ev,tracks=tracks,
                         players={p:dict(v,role=ROLE[v['agent']],rating=None,swing={a:round(b,4) for a,b in swing[p].items()})
@@ -348,7 +348,7 @@ def generate(root=ROOT):
         ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[arena_name],rounds=n))
-        save(root/'matches'/f'{game}.json',dict(id=game,home='79' if '79' in pair else pair[0],teams=teams,date=date,known=False,whole=True,demo=True,
+        save(root/'matches'/f'{game}.json',dict(id=game,home=season['home'],teams=teams,date=date,known=False,whole=True,demo=True,
              games=[dict(id=game,map=arena_name,n=1,score=score)],players=names,abilities=any(e['kind']=='ability' for r in raw for e in r['events']),rounds=rounds,
              habits=[dict(team=p,what=w,side=s,yes=sum(x[0] for x in vals),n=len(vals),usual=0,
                           where=[[key,t] for f,key,t in vals if f]) for (p,w,s),vals in habits.items()]))
@@ -388,20 +388,21 @@ def generate(root=ROOT):
     metrics = accuracy([r['sid'] for r in rows], np.array([r['won']*1. for r in rows]),
                        np.array([r['p0'] for r in rows]),np.ones(len(rows)),'Demo rule at round start')
     save(root/'accuracy.json',dict(metrics,demo=True))
-    coach.headline(season, destination=root/'headline.json')
-    if (root/'headline.json').exists():
-        headline = json.loads((root/'headline.json').read_bytes())
-        home,side = headline['home'],headline['side']
-        candidates = [row for row in season['rounds'] if row[side]==home and
+    headline = coach.headline(season, destination=root/'headline.json')
+    if headline:
+        subject = next(t for t,name in TEAMS.items() if name==headline['team'])
+        side = headline['side']
+        candidates = [row for row in season['rounds'] if row[side]==subject and
                       f"{row['game']}_{row['n']}" in ids and
                       any(x[:2]==[side,headline['what']] for x in row['rows'])]
         if candidates:
             def example_score(row):
                 supports = (row['won']==(side=='att'))==(headline['gain']>0)
-                return supports, -lows[f"{row['game']}_{row['n']}"]
+                at_home = season['home'] in (row['att'],row['def'])
+                return at_home, supports, -lows[f"{row['game']}_{row['n']}"]
             best = max(candidates,key=example_score)
             replay = json.loads((root/'rounds'/f"{best['game']}_{best['n']}.json").read_bytes())
-            save(root/'round.json',dict(replay,home=home))
+            save(root/'round.json',replay)
 
 
 if __name__ == '__main__':
