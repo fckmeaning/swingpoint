@@ -37,6 +37,6 @@ export const drill = (what, m) => (HABIT[what] ?? RESULT[what.split(':')[0]])?.[
 // Where a named holder starts with the Operator often enough to plan for.
 export const OPERATOR = { att: 'Break their long line of sight early, then close the distance together.', def: 'Block or flash these spots before anyone crosses.' }
 // Which rounds a habit is counted in. Most are not every round, so the pages say it. The rules are in pipeline/decisions.py and tactics.py.
-const five = 'rounds with everyone alive at 25 s', plants = 'plants', gap = 'rounds that pause after the first kill'
-const COUNTED = { first_death_alone: 'first losses', dry_contact: 'first fights', dry_defence: 'first fights', grouped_25: five, spread_25: five, stack_25: five, late_start: 'rounds with a quiet first 15 s', spread_when_up: gap, grouped_when_down: gap, few_at_plant: plants, leave_site: plants, split_hit: 'pushes onto a plant area', retake_alone: 'retake fights', dry_retake: 'retake fights' }
+const five = 'rounds with everyone alive at 25 s', gap = 'rounds that pause after the first kill'
+const COUNTED = { first_death_alone: 'first losses', dry_contact: 'first fights', dry_defence: 'first fights', grouped_25: five, spread_25: five, stack_25: five, late_start: 'rounds with a quiet first 15 s', spread_when_up: gap, grouped_when_down: gap, few_at_plant: 'plants with four or more alive', leave_site: 'plants still contested 8 s later', readable_20: 'rounds with a later plant', split_hit: 'pushes onto a plant area', retake_alone: 'retake fights', dry_retake: 'retake fights' }
 export const counted = (what, s) => COUNTED[what] ?? `${s === 'att' ? 'attack' : 'defence'} rounds`

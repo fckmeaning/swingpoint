@@ -10,11 +10,10 @@ const BUILT = /(^|\/)((coach|headline|ratings|round)\.json|[\w-]+\.(mesh|map|sit
 
 // All a published build may hold outside data/. Anything else is a stray copy, whatever it is called.
 const SITE = /^((index|coach|brief|match)\.html|assets\/[\w.-]+\.(js|css|woff2)|models\/\w+\.glb|tex\/\w+\.(jpg|png|hdr))$/
-// What match data looks like inside a script or a JSON file, whether or not it kept its layout.
-const CONTENT = /["']?\bsid["']?\s*:\s*["'][\w-]+["']\s*,|["']?\bcurve["']?\s*:\s*\[\s*\[\s*[\d.]+\s*,/
+// What match data looks like in any file, whatever its name or quotes: many match ids, or a win-chance curve.
+const looksReal = f => { const text = readFileSync(f, 'latin1'); return (text.match(/\bsid["'`]?\s*:\s*["'`][\w-]+["'`]/g)?.length ?? 0) >= 10 || /\bcurve["'`]?\s*:\s*\[(\s*\[\s*[\d.]+\s*,\s*[\d.]+\s*\]\s*,?){10}/.test(text) }
 const REAL = '(ascent|bind|haven|split|icebox|breeze|fracture|pearl|lotus|sunset|abyss|corrode)'
-const MAPS = new RegExp(`"map"\\s*:\\s*"${REAL}"|"maps"\\s*:\\s*\\[[^\\]]*"${REAL}"|"${REAL}"\\s*:\\s*[{\\[]`), MAPFILE = new RegExp(`(^|[\\\\/])${REAL}\\.[^\\\\/]+$`) // a player may be called Pearl
-const textual = f => /\.(m?js|json)$/i.test(f)
+const MAPS = new RegExp(`"map"\\s*:\\s*"${REAL}"|"maps"\\s*:\\s*\\[[^\\]]*"${REAL}"|"${REAL}"\\s*:\\s*[{\\[]`, 'i'), MAPFILE = new RegExp(`(^|[\\\\/])${REAL}\\.[^\\\\/]+$`, 'i') // a player may be called Pearl
 
 export const files = dir => existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => !f.isDirectory()).map(f => join(f.parentPath, f.name)) : []
 const same = (a, b) => existsSync(b) && statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b))
@@ -24,15 +23,15 @@ const path = (root, f) => relative(root, f).split(sep).join('/')
 
 // A build: everything under data/ must be exactly the demo file of that name, and nothing outside it may look like match data.
 export function inBuild(root, dist = join(root, 'dist')) {
-  return files(dist).filter(f => { const p = path(dist, f); return p.startsWith('data/') ? !same(f, join(root, 'demo', p.slice(5))) : !SITE.test(p) || textual(f) && CONTENT.test(readFileSync(f, 'utf8')) }).map(f => path(root, f))
+  return files(dist).filter(f => { const p = path(dist, f); return p.startsWith('data/') ? !same(f, join(root, 'demo', p.slice(5))) : !SITE.test(p) || looksReal(f) }).map(f => path(root, f))
 }
 // Real files put into the demo folder would pass the check above. Exact copies are found by content; changed or
 // rewritten ones because every demo team is called "Demo ..." and no demo file names a real map.
 function notInvented(f) {
   if (MAPFILE.test(f)) return true
-  if (!/\.json$/i.test(f)) return RAW.test(f)
+  if (!/\.json$/i.test(f)) return !/\.(bin|png)$/i.test(f)
   const text = readFileSync(f, 'utf8'); if (MAPS.test(text)) return true
-  let found = false; const names = x => { if (!x || typeof x !== 'object') return; for (const [k, v] of Object.entries(x)) if (k === 'teams' && v && typeof v === 'object') { if (Object.values(v).some(n => typeof n === 'string' && !n.startsWith('Demo '))) found = true } else if (!found) names(v) }
+  let found = false; const names = x => { if (!x || typeof x !== 'object') return; for (const [k, v] of Object.entries(x)) if (k === 'team' && typeof v === 'string' && !/^\d*$/.test(v) && !v.startsWith('Demo ')) found = true; else if (k === 'teams' && v && typeof v === 'object') { if (Object.values(v).some(n => typeof n === 'string' && !n.startsWith('Demo '))) found = true } else if (!found) names(v) }
   names(JSON.parse(text)); return found
 }
 export function inDemo(root) {
@@ -42,7 +41,7 @@ export function inDemo(root) {
 }
 export function inGit(root) {
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
-  return tracked.filter(p => !p.startsWith('demo/') && (/^(public\/data|\.derived|grid-data)\//.test(p) || RAW.test(p) || BUILT.test(p) || /\.json$/i.test(p) && existsSync(join(root, p)) && CONTENT.test(readFileSync(join(root, p), 'utf8'))))
+  return tracked.filter(p => !p.startsWith('demo/') && (/^(public\/data|\.derived|grid-data)\//.test(p) || RAW.test(p) || BUILT.test(p) || existsSync(join(root, p)) && looksReal(join(root, p))))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

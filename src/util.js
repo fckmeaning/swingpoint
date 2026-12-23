@@ -18,9 +18,9 @@ export function keepFocus(box, change) {
 }
 // Coming back from a 3D round lands where the reader left. Call it once the page has its full height.
 export function keepPlace() {
-  const key = 'place:' + location.pathname; let y = null; history.scrollRestoration = 'manual'
-  try { y = sessionStorage.getItem(key) } catch { /* private window */ }
-  addEventListener('pagehide', () => { try { sessionStorage.setItem(key, scrollY) } catch { /* private window */ } })
+  const key = () => 'place:' + location.pathname + location.search + location.hash; let y = null; history.scrollRestoration = 'manual'
+  try { y = sessionStorage.getItem(key()) } catch { /* private window */ }
+  addEventListener('pagehide', () => { try { sessionStorage.setItem(key(), scrollY) } catch { /* private window */ } })
   const back = performance.getEntriesByType('navigation')[0]?.type, from = document.referrer && new URL(document.referrer)
   if (y !== null && (back === 'back_forward' || back === 'reload' || from?.origin === location.origin && from.searchParams.has('round'))) scrollTo(0, +y)
 }

@@ -10,7 +10,7 @@ Work in progress for Sky's The Limit 2026, the Cloud9 x JetBrains hackathon, Cat
 
 ## Try it in a minute
 
-The demo runs on invented teams, players and matches, so it needs only Node.js 22 or newer: no Python and no match data.
+The demo runs on invented teams, players and matches, so it needs only Node.js 22.12 or newer: no Python and no match data.
 
 ```
 npm ci
@@ -32,7 +32,7 @@ The data belongs to GRID, Riot Games and Cloud9, and its licence does not allow 
 
 ## Set up
 
-You need Node.js 22 or newer, Python 3.12 and access to the hackathon data. The commands are for Windows; on Linux and macOS use `.venv/bin/python`.
+You need Node.js 22.12 or newer, Python 3.12 and access to the hackathon data. The commands are for Windows; on Linux and macOS use `.venv/bin/python`.
 
 ```
 npm ci
@@ -80,7 +80,7 @@ These numbers were measured on the real data before the latest changes to the od
 
 ## Checks
 
-`npm run check:leak` fails if match data, or anything built from it, is in `dist/`, in the demo folder or tracked by git. Every build leaves `public/data/` out and runs the same check on itself.
+`npm run check:leak` looks for match data, and files built from it, in `dist/`, in the demo folder and in git, and fails if it finds any. It guards against accidents, such as a copy under another name; it cannot recognise data that was changed on purpose. Every build leaves `public/data/` out and runs the same check on itself.
 
 `npm test` opens every page in Chromium, Chrome or Edge on the demo data and checks loading, controls, layout, empty and error states, and that the brief prints on one page. `python -m pytest` covers the pipeline (install `requirements-dev.txt` first). GitHub Actions runs all of these on every push, without match data.
 

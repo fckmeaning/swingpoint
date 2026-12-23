@@ -64,11 +64,13 @@ function point(x) {
 function points(F) {
   // this map and all maps are judged as one set, so "solid" allows for everything that could have been printed here
   const { tried, list } = findings(gather(D, { team: F.team, map: F.map }), mapsOf(F.team).length > 1 ? gather(D, { team: F.team }) : null)
-  const top = list.sort((a, b) => b.solid - a.solid || !!a.wide - !!b.wide).filter((x, i, all) => !x.what.startsWith('dry_') || i === all.findIndex(y => y.what.startsWith('dry_'))).slice(0, 3) // one point about abilities in first fights is enough
+  // one point about abilities in first fights, unless a second one is proven and there is room
+  const order = list.sort((a, b) => b.solid - a.solid || !!a.wide - !!b.wide), dry = x => x.what.startsWith('dry_'), first = order.find(dry), again = x => dry(x) && x !== first
+  const top = [...order.filter(x => x.solid && !again(x)), ...order.filter(x => x.solid && again(x)), ...order.filter(x => !x.solid && !again(x))].slice(0, 3)
   const box = el('section', 'points'), sure = top.filter(x => x.solid).length
   box.append(el('h2', '', top.length ? (sure ? 'Plan for this' : 'Nothing solid yet, only leads') : 'Nothing stands out from chance'))
   if (!sure) box.append(el('p', 'aside', top.length ? `None of the ${tried} things checked passes the test for chance. Look at the rounds before you change a plan.` : `${tried ? `None of the ${tried} things checked differs clearly from chance` : 'There are too few rounds to test anything'}. Play your own game, and use the positions below as a picture of what they did.`))
-  else if (top.length < 3) box.append(el('p', 'aside', `${top.length === 1 ? 'Only this' : 'Only these two'} out of ${tried} things checked ${top.length === 1 ? 'differs' : 'differ'} clearly from chance, so the brief stops here.`))
+  else if (sure < 3) box.append(el('p', 'aside', `Only ${sure === 1 ? 'one separate point differs' : 'two separate points differ'} clearly from chance, out of ${tried} things checked.${top.length > sure ? ' The rest is a lead to look at, not a plan.' : ''}`))
   if (top.length) box.append(add(el('ol'), ...top.map(point)))
   return [box, top, tried]
 }
@@ -108,6 +110,8 @@ function positions(s) {
 }
 
 // ---------- the page ----------
+let notes = null // the same plan open in another tab follows along, so neither overwrites the other
+addEventListener('storage', e => { if (notes && e.key === notes.key) { notes.area.value = e.newValue ?? ''; notes.copy() } })
 function draw() {
   read(); controls()
   const G = gather(D, F), n = G.rounds.length, dates = G.rounds.map(x => x.r.date).sort(), won = G.rounds.filter(x => x.won).length, title = `${team(F.team)} on ${nice(F.map)}`
@@ -119,10 +123,10 @@ function draw() {
   const pos = el('section', 'spots'), a = el('div'), d = el('div')
   if (M()) { add(a, el('h2', '', 'Their attack'), el('h4', '', 'Usual openings at 20 s'), opening(), el('h4', '', 'Abilities and Operator'), positions('att')); add(d, el('h2', '', 'Their defence'), el('h4', '', 'Abilities and Operator'), positions('def')) }
   const plan = el('div', 'ours'), key = `swingpoint.plan${DEMO ? '.demo' : ''}.${US}.${F.team}.${F.map}`, area = el('textarea'); area.id = 'plan'; area.rows = 5; area.placeholder = 'Write your calls here. They stay on this computer and print with the page.'
-  try { area.value = localStorage.getItem(key) ?? '' } catch { /* private window */ }
+  try { area.value = localStorage.getItem(key) ?? ''; localStorage.setItem(key, area.value) } catch { area.placeholder = 'Write your calls here and print the page. This browser does not let the page keep them.' }
   const paper = el('div', 'paper'), copy = () => { // printed on ruled lines, closer together when the plan is long
     const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
-    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(300 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
+    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(300 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length

@@ -325,6 +325,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     S.t = THREE.MathUtils.clamp((S.t || 0) + dt, 0, END) // a time from a link or a script may be anything
     if (S.intro && S.t >= END - .1) { S.t = S.from; S.jump = true }
     if (S.t >= END && S.play) { S.play = false; $('#play').textContent = 'Replay' }
+    else if (!S.play && S.t < END && $('#play').textContent === 'Replay') $('#play').textContent = 'Play' // moved back from the end
     const t = S.t
     for (const a of actors.values()) a.update(t, S.jump ? 9 : dt, a.pos.distanceToSquared(camera.position) < 900)
     view.setFromProjectionMatrix(mview.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))

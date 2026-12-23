@@ -2,5 +2,5 @@
 export const DEMO = import.meta.env.MODE === 'demo'
 const KEY = 'swingpoint.home' + (DEMO ? '.demo' : ''), CLOUD9 = ['79', '3429']
 const saved = () => { try { return localStorage.getItem(KEY) } catch { return null } }
-export const setHome = t => { try { localStorage.setItem(KEY, t) } catch { /* private window: the choice lasts until the page closes */ } }
+export const setHome = t => { try { localStorage.setItem(KEY, t); return true } catch { return false } } // false in a private window
 export const homeTeam = (teams, named) => [saved(), named, ...CLOUD9].find(t => t != null && teams.includes(String(t)))?.toString()

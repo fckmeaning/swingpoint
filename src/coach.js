@@ -30,7 +30,7 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || '', all = false, tab = F.tab || ''; choose(F.cast || ''); delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team]) F.team = US // an old or edited link
+let focus = F.focus || '', all = false, tab = F.tab || ''; choose(F.cast || ''); delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team] || !played[F.team]) F.team = US // an old or edited link
 let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
@@ -38,7 +38,7 @@ function fields() {
   const mine = D.rounds.filter(r => r.att === F.team || r.def === F.team)
   const some = f => [...new Set(mine.flatMap(f))].filter(Boolean)
   return [
-    ['team', 'Team', by(Object.keys(D.teams).filter(t => played[t] >= (DEMO ? 1 : 150) || t === US), teamName).map(t => [t, teamName(t)]), null], ['map', 'Map', some(r => [r.map]).sort().map(m => [m, nice(m)]), 'All maps'],
+    ['team', 'Team', by(Object.keys(D.teams).filter(t => played[t] >= (DEMO ? 1 : 150) || t === US || t === F.team), teamName).map(t => [t, teamName(t)]), null], ['map', 'Map', some(r => [r.map]).sort().map(m => [m, nice(m)]), 'All maps'],
     ['side', 'Side', [['att', 'Attack'], ['def', 'Defence']], 'Both sides'], ['foe', 'Opponent', by(some(r => [r.att === F.team ? r.def : r.att]), teamName).map(t => [t, teamName(t)]), 'All opponents'],
     ['player', 'Player', by(some(r => Object.keys(r.agents).filter(p => D.players[p][1] === F.team)), p => D.players[p][0].toLowerCase()).map(p => [p, D.players[p][0]]), 'All players'],
     ['agent', 'Agent', some(r => Object.entries(r.agents).filter(([p]) => D.players[p][1] === F.team).map(x => x[1])).sort().map(a => [a, nice(a)]), 'Any agent'],
@@ -216,13 +216,13 @@ function draw() {
   drawFilters(); G = gather(D, F); found = findings(G)
   const w = G.rounds.filter(x => x.won).length, T = teamName(F.team), m = new Set(G.rounds.map(x => x.r.sid)).size
   $('#title').textContent = F.team === US ? `${T}: review` : `${T}: scouting`; $('#hf').textContent = F.team === US ? 'What stands out' : 'How to play against them'
-  $('#ours').hidden = F.team === US; $('#ours').onclick = () => { setHome(F.team); save(); location.reload() }
+  $('#ours').hidden = F.team === US; $('#ours').onclick = () => { if (setHome(F.team)) { save(); location.reload() } else $('#ours').textContent = 'This browser does not keep choices' }
   $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rounds in ${m} matches, ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
-  $('#tested').textContent = `${found.tried} things checked. Solid ones pass a test that allows for checking many at once.`
+  $('#tested').textContent = `${found.tried} things checked. Solid ones pass a test that allows for all of them, so other filters can change the label.`
   const show = all || found.list.findIndex(x => x.key === focus) > 2 ? found.list : found.list.slice(0, 3)
   $('#rest').hidden = found.list.length <= 3; $('#rest').textContent = show.length < found.list.length ? `Show ${found.list.length - 3} more` : 'Show the top three'; $('#rest').onclick = () => { all = show.length < found.list.length; if (!all && found.list.findIndex(x => x.key === focus) > 2) focus = ''; draw() }
   $('#list').replaceChildren(...found.list.length ? show.map(card) : [el('p', 'empty', `Nothing stands out from chance in ${G.rounds.length} rounds. Widen the filters, for example all maps or both sides.`)])
-  if (found.weak.length && show === found.list) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
+  if (found.weak.length && show.length === found.list.length) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
   drawTables(G); select(); $('#brief').hidden = false; $('#brief').href = '/brief.html#' + new URLSearchParams({ team: F.team, ...shown && { map: shown } }); drawExtra(); save()
 }
 draw(); if (tab && $(`#tab-${CSS.escape(tab)}`)) openTab(tab); else if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')

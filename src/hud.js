@@ -82,7 +82,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     if (e.assists?.length) parts.push(`${e.assists.map(name).join(' and ')} set it up.`)
     if (e.kind === 'explode') { const left = c[us === R.att ? 1 : 0]; parts.push(left ? `${left} ${left === 1 ? 'defender was' : 'defenders were'} alive and could not defuse in time.` : 'No defender was left to defuse.') }
     if (e.kind === 'plant') parts.push('The clock now works for the attackers.')
-    if (i === beats.length - 1) parts.push(`${R.teams[R.winner]} win the round ${HOW[R.how] || ''}.`)
+    if (over && i === beats.length - 1) parts.push(`${R.teams[R.winner]} win the round ${HOW[R.how] || ''}.`)
     return parts.join(' ')
   }
   function count(t) { // players alive: teal, orange
@@ -90,7 +90,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     for (const a of actors.values()) { const k = at(a.died, t); if (!(k >= 0 && a.died[k][1])) out[a.info.team === us ? 0 : 1]++ }
     return out
   }
-  let shownBeat = -2, shownAlive = '', shownP = -1, shownClock = ''
+  let over = false, shownBeat = -2, shownAlive = '', shownP = -1, shownClock = ''
   let open = false; const story = $('#story')
   function tell(i) {
     story.replaceChildren()
@@ -189,7 +189,8 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       const alive = count(t), key = alive.join()
       if (key !== shownAlive) { for (const [id, m] of men) m.classList.toggle('dead', actors.get(id).dead); shownAlive = key }
       const b = at(beats.map(e => [e.t]), t)
-      if (b !== shownBeat) { tell(b); shownBeat = b }
+      const done = b === beats.length - 1 && t >= Math.min(R.end - .3, Math.max(R.end - 3, beats[b]?.t ?? 0)) // the result is told when it happens, not after the last kill
+      if (b !== shownBeat || done !== over) { over = done; tell(b); shownBeat = b }
       // table, best first
       const list = [...rows.keys()].map(id => { const G = gains.get(id), j = at(G, t); return [id, j < 0 ? 0 : G[j][1]] }).sort((a, z) => z[1] - a[1])
       list.forEach(([id, x], rank) => { const o = rows.get(id), s = signed(x)
