@@ -415,6 +415,14 @@ if (!hasDemo) {
         const matchOver = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
         assert(matchOver <= 1, `match.html horizontal overflow ${matchOver}px at ${width}x${height}`)
 
+        // Scouting brief page (if present in this branch)
+        const briefRes = await page.goto(`${server.url}/brief.html`).catch(() => null)
+        if (briefRes && briefRes.status() === 200) {
+          await page.waitForTimeout(450)
+          const briefOver = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+          assert(briefOver <= 1, `brief.html horizontal overflow ${briefOver}px at ${width}x${height}`)
+        }
+
         // 3D page (intro + active playback at key timestamp)
         await page.goto(`${server.url}/`)
         await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 })
