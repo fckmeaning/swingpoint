@@ -1,0 +1,666 @@
+"""Plays out one invented round: ten people move, meet, trade, plant, rotate, retake and defuse against the clock.
+
+Nothing decides the winner beforehand. Teams differ by a few habits and strengths (STYLE), and the round follows from them.
+Positions are feed metres: attackers start near x = -35, plant areas are at x = 16, y = -18 and 18.
+Usage: python exhibit.py   refits the demo odds on neutral rounds and prints how well they hold.
+"""
+import random
+from math import exp, hypot, log
+
+SITES = [[16, -18], [16, 18]]
+AGENTS = ['jett', 'omen', 'sova', 'sage', 'cypher']
+NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft Pine Fern Moss Leaf Oak Dawn Beamlet Dusk Luna Nova Axis Flux Comet Ring Zenith'.split()
+EAGER, HOLD, STAY = 0, -.2, -.2  # readiness to plant, and what holding an area is worth before and after the plant
+FUSE, DEFUSE, PLANT, LIMIT, SPEED = 45, 7, 4, 100, 5.2
+EDGE = [(-40, -40, 40, -38), (-40, 38, 40, 40), (-40, -38, -38, 38), (38, -38, 40, 38)]
+# Walls and cover as x0, y0, x1, y1. Every lane keeps a doorway to its plant area.
+BOXES = dict(
+    relay=EDGE + [(-6, -34, 6, -26), (-6, -13, 6, -8), (-6, -3, 6, 5), (-6, 8, 6, 13), (-6, 27, 6, 34)] + [(x, z, x + 3, z + 5) for x, z in ((-31, -30), (-31, 8), (-13, -10), (-13, 28), (9, -30), (9, 9), (20, -13), (20, 11), (29, -30), (29, 25))],
+    quarry=EDGE + [(-8, -34, 8, -26), (-4, -13, 4, 4), (-8, 9, 8, 13), (-6, 26, 6, 32), (-33, -10, -26, 5), (27, -9, 34, 5), (-24, 27, -19, 34), (12, 27, 20, 31), (11, -13, 14, -9), (30, -31, 34, -25)],
+    spire=EDGE + [(-5, -34, 5, -27), (-5, -13, 5, -7), (-5, 7, 5, 13), (-5, 27, 5, 34)] + [(x, z, x + 5, z + 5) for x, z in ((-33, -29), (-33, -3), (-33, 24), (-17, -10), (-17, 6), (8, -3), (12, -31), (12, 27), (24, -10), (24, 6), (31, -29), (31, 25))])
+# Free rows behind and in front of the areas, where players can cross between the lanes, and the middle watch post.
+CROSS = dict(relay=(33, -17.5, (33, 0)), quarry=(21.5, -8, (21.5, 0)), spire=(36, -4, (36, 0)))
+ANCHORS = [(28, 16), (24, 23.5), (15.5, 24), (21, 17), (31, 20)]  # beside a plant area, mirrored for the other one
+HOLDS = [(7, 14), (10, 24), (17, 25), (3, 19), (13, 14)]          # attackers after the plant
+FAR_HOLDS = [(-3, 16), (-7, 21), (1, 24), (-10, 17), (-4, 23)]    # the same from range
+PRICE = dict(classic=0, ghost=500, sheriff=800, spectre=1600, bulldog=2050, phantom=2900, vandal=2900, operator=4700)
+
+# area: how often the attack goes to plant area 1. fast, late: early or very late contact. group: walks out as one group, else spread over the map.
+# lurk: someone stays away from the group. pick: the first fight is away from the main group. deep: holds the spike from range. light: few go in for the plant.
+# solo: the first defender retakes before the rest arrive. splits: how the defence spreads (area 1, area 2; the rest watch the middle).
+# dry: first fights without an ability (attack, defence). sniper: chance to buy the Operator on a full buy. edge: extra strength in a situation, in log odds per duel.
+NEUTRAL = dict(area=.5, fast=.4, late=.07, lurk=.4, group=.42, pick=.2, deep=.22, light=.2, solo=.25,
+               splits=[(2, 2, .46), (3, 2, .15), (2, 3, .15), (2, 1, .1), (1, 2, .1), (5, 0, .02), (0, 5, .02)], dry=(.24, .28), sniper=(.3, .55), edge={})
+STYLE = {
+    '79': dict(NEUTRAL, area=.62, fast=.46, group=.5, solo=.15, edge=dict(all=.05, retake=.3, after_plant=-.12)),
+    '80': dict(NEUTRAL, area=.4, fast=.28, late=.17, group=.3, lurk=.5, sniper=(.36, .72), edge=dict(all=.02, pistol=.25)),
+    '81': dict(NEUTRAL, fast=.48, dry=(.52, .4), solo=.36, edge=dict(retake=-.15)),
+    '82': dict(NEUTRAL, area=.45, fast=.36, splits=[(1, 4, .34), (2, 2, .34), (1, 3, .14), (3, 2, .1), (0, 5, .08)], deep=.42, edge=dict(down_att=.45, down_def=-.35)),
+    '83': dict(NEUTRAL, area=.57, group=.68, lurk=.2, light=.1, edge=dict(all=.05, clutch=.55, eco=-.2)),
+    '84': dict(NEUTRAL, area=.38, pick=.3, fast=.42, edge=dict(all=.1, first_def=.45, up_def=-1.0)),
+}
+
+class Ground:
+    """Walking and seeing between the boxes of one arena: straight if possible, else round their corners."""
+    GAP = .6
+
+    def __init__(self, name):
+        self.boxes = BOXES[name]
+        g = self.GAP + .05
+        self.nodes = [q for a, b, c, d in self.boxes[4:] for q in ((a - g, b - g), (a - g, d + g), (c + g, b - g), (c + g, d + g)) if self.free(q)]
+        n = len(self.nodes)
+        far = [[hypot(a[0] - b[0], a[1] - b[1]) if self.clear(a, b) else 1e9 for b in self.nodes] for a in self.nodes]
+        step = [[j for j in range(n)] for _ in range(n)]
+        for k in range(n):
+            for i in range(n):
+                if far[i][k] < 1e9:
+                    for j in range(n):
+                        if far[i][k] + far[k][j] < far[i][j] - 1e-9:
+                            far[i][j], step[i][j] = far[i][k] + far[k][j], step[i][k]
+        self.far, self.step = far, step
+
+    def free(self, q, gap=None):
+        g = self.GAP if gap is None else gap
+        return not any(a - g < q[0] < c + g and b - g < q[1] < d + g for a, b, c, d in self.boxes)
+
+    def clear(self, p, q, gap=None):
+        g = self.GAP if gap is None else gap
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        for a, b, c, d in self.boxes:
+            lo, hi = 0., 1.
+            for o, v, u, w in ((p[0], dx, a - g, c + g), (p[1], dy, b - g, d + g)):
+                if abs(v) < 1e-9:
+                    if not u < o < w:
+                        hi = -1.
+                else:
+                    x, y = (u - o) / v, (w - o) / v
+                    lo, hi = max(lo, min(x, y)), min(hi, max(x, y))
+            if hi - lo > 1e-6:
+                return False
+        return True
+
+    def snap(self, q):
+        """The nearest place to stand."""
+        if self.free(q):
+            return q
+        for r in range(1, 40):
+            ring = [(q[0] + .4 * r * x, q[1] + .4 * r * y) for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7))]
+            good = [v for v in ring if self.free(v)]
+            if good:
+                return good[0]
+        raise ValueError(q)
+
+    def path(self, p, q):
+        """Corners to pass on the way, the end included."""
+        if self.clear(p, q):
+            return [q]
+        near = lambda o: [(i, hypot(v[0] - o[0], v[1] - o[1])) for i, v in enumerate(self.nodes) if self.clear(o, v)]
+        ways = [(a + self.far[i][j] + b, i, j) for i, a in near(p) for j, b in near(q)]
+        if not ways:
+            return [q]
+        _, i, j = min(ways)
+        out = [self.nodes[i]]
+        while i != j:
+            i = self.step[i][j]
+            out.append(self.nodes[i])
+        return out + [q]
+
+
+_ground = {}
+
+
+def ground(name):
+    return _ground.setdefault(name, None) or _ground.update({name: Ground(name)}) or _ground[name]
+
+
+class Odds:
+    """The demo's own rule, fitted by fit() to neutral rounds. It knows people, kit, spike, defuse and clock, not the teams."""
+    kind = 'Demo rule'
+    BEFORE, AFTER, TAP = (.004, 3.081, .456), (.684, 2.538, .338), .371
+
+    # correction for an exact player count, as '4v5' before and '4x5' after the plant
+    CELL = {'1v1': -0.19, '1v2': 0.36, '1v3': 0.59, '1v4': 0.52, '1v5': 0.77, '1x1': -0.55, '1x2': 0.03, '1x3': 0.06, '1x4': 0.13, '1x5': 0.41, '2v1': -0.55, '2v2': -0.07, '2v3': 0.07, '2v4': 0.21, '2v5': 0.23, '2x1': -0.89, '2x2': -0.35, '2x3': 0.03, '2x4': 0.21, '2x5': 0.31, '3v1': -0.99, '3v2': -0.6, '3v3': -0.38, '3v4': -0.17, '3v5': -0.05, '3x1': -0.82, '3x2': -0.27, '3x3': -0.04, '3x4': -0.03, '3x5': -0.03, '4v1': -0.3, '4v2': -0.33, '4v3': -0.44, '4v4': -0.07, '4v5': 0.04, '4x1': -0.22, '4x2': -0.13, '4x3': -0.07, '4x4': 0.02, '4x5': -0.0, '5v1': -0.45, '5v2': -0.38, '5v3': 0.13, '5v4': 0.24, '5x1': -0.41, '5x2': -0.11, '5x3': 0.18, '5x4': 0.14, '5x5': 0.11}
+
+    @staticmethod
+    def shape(s):
+        a, d = s['att'], s['def']
+        kit = (s['att_load'] / max(1, a) - s['def_load'] / max(1, d)) / 1000 if a and d else 0
+        return log((a + .3) / (d + .3)), max(-4., min(4., kit))
+
+    def base(self, s):
+        c, k, m = self.BEFORE if s['plant'] is None else self.AFTER
+        g, kit = self.shape(s)
+        return c + k * g + m * kit + self.CELL.get(f"{s['att']}{'v' if s['plant'] is None else 'x'}{s['def']}", 0)
+
+    def one(self, s):
+        if 'final' in s:
+            return float(s['final'])
+        if not s['def']:
+            return 1.
+        t, plant = s['t'], s['plant']
+        if plant is None:
+            if not s['att']:
+                return 0.
+            # A plant takes four seconds, and the walk to the area comes first.
+            return 1 / (1 + exp(-self.base(s))) * max(0., min(1., (LIMIT - PLANT - t) / 22)) ** .6
+        left, start = plant + FUSE - t, s.get('defuse')
+        if start is not None:  # someone is on the spike: only a kill can stop it now
+            return 0. if not s['att'] else self.TAP * max(0., 1 - (t - start) / DEFUSE)
+        p = 1 / (1 + exp(-self.base(s)))
+        if not s['att']:
+            p = .03
+        return p + (1 - p) * max(0., min(1., (24 - left) / (24 - DEFUSE))) ** 2  # certain once no defuse fits
+
+    def many(self, states, elo=0):
+        return [min(1., max(0., self.one(s))) if s['t'] or 'final' in s else self.one(s) for s in states]
+
+
+def buy(rng, style, side, money):
+    """What five players bring: pistol, save, half or full."""
+    if money == 'pistol':
+        guns = [rng.choice(['classic', 'ghost', 'ghost', 'sheriff']) for _ in range(5)]
+    elif money == 'eco':
+        guns = [rng.choice(['classic', 'ghost', 'sheriff', 'sheriff']) for _ in range(5)]
+    elif money == 'half':
+        guns = [rng.choice(['spectre', 'bulldog', 'sheriff', 'spectre']) for _ in range(5)]
+    else:
+        guns = [rng.choice(['vandal', 'vandal', 'phantom']) for _ in range(5)]
+        if rng.random() < style['sniper'][side]:
+            guns[0 if rng.random() < .8 else 4] = 'operator'
+    armor = dict(pistol=25, eco=0, half=25, full=50)[money]
+    extra = dict(pistol=300, eco=200, half=600, full=1000)[money]
+    return [(g, armor if money != 'pistol' or g != 'sheriff' else 0, PRICE[g] + extra) for g in guns]
+
+
+class Round:
+    def __init__(self, rng, att, defense, arena, money, styles=STYLE):
+        self.rng, self.teams, self.arena = rng, (att, defense), arena
+        self.style = [styles.get(t, NEUTRAL) for t in self.teams]
+        self.money, self.land = money, ground(arena)
+        self.players, self.way, self.dead, self.events = {}, {}, {}, []
+        for side, team in enumerate(self.teams):
+            for i, (gun, armor, load) in enumerate(buy(rng, self.style[side], side, money[side])):
+                self.players[team + str(i)] = dict(team=team, name=NAMES[(int(team) - 79) * 5 + i], agent=AGENTS[i], items=[gun], armor=armor, loadout=load)
+        self.A, self.D = ([t + str(i) for i in range(5)] for t in self.teams)
+        self.now = dict(t=0, plant=None)
+        for s, ids in (('att', self.A), ('def', self.D)):
+            self.now.update({s: 5, s + '_hp': sum(100 + self.players[p]['armor'] for p in ids), s + '_load': sum(self.players[p]['loadout'] for p in ids)})
+        self.start = dict(self.now)
+
+    # ----- movement -----
+    def at(self, p, t):
+        w = self.way[p]
+        for a, b in zip(w, w[1:]):
+            if a[0] <= t <= b[0]:
+                u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 1
+                return a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
+        return w[-1][1:] if t > w[-1][0] else w[0][1:]
+
+    def go(self, p, t, points, speed=SPEED, face=0):
+        """Walk through the points from time t on. The last half metre is towards the enemy, so nobody waits with their back to them."""
+        here = self.at(p, t)
+        self.way[p] = [q for q in self.way[p] if q[0] < t] + [(t, *here)]
+        route = []
+        for q in map(self.land.snap, points):
+            route += self.land.path(route[-1] if route else here, q)
+        if face:
+            x, y = route[-1]
+            turn = (x - .6 * face, y)
+            if self.land.clear(route[-2] if len(route) > 1 else here, turn, .5) and self.land.free(turn):
+                route.insert(-1, turn)
+        for q in route:
+            far = hypot(q[0] - here[0], q[1] - here[1])
+            if far < .05:
+                continue
+            t, here = t + max(.12, far / speed), q
+            self.way[p].append((t, *q))
+        return t
+
+    def free(self, p):
+        return self.way[p][-1][0]
+
+    def spot(self, places, site, i, loose=.7):
+        x, y = places[i % len(places)]
+        j = lambda: self.rng.uniform(-loose, loose)
+        return x + j(), min(25.2, max(12.6, y + j())) * (1 if site else -1)
+
+    # ----- events -----
+    def event(self, t, kind, actor=None, target=None, **extra):
+        t = round(max(t, self.events[-1]['t'] + .1 if self.events else 0), 1)
+        before = dict(self.now, t=t)
+        after = dict(before)
+        for key, p in (('apos', actor), ('bpos', target)):
+            if p:
+                x, y = self.at(p, t)
+                extra[key] = [100 * x, 100 * y]
+        if kind == 'kill':
+            s = 'att' if target in self.A else 'def'
+            v = self.players[target]
+            after[s] -= 1
+            after[s + '_hp'] -= 100 + v['armor']
+            after[s + '_load'] -= v['loadout']
+            extra['weapon'] = self.players[actor]['items'][0]
+            self.dead[target] = t
+            (self.A if s == 'att' else self.D).remove(target)
+            if after.get('defuse') is not None and target == self.fixer:
+                after['defuse'] = None
+        elif kind == 'plant':
+            after['plant'] = t
+        elif kind == 'defuse_start':
+            after['defuse'], self.fixer = t, actor
+        self.now = after
+        self.events.append(dict(id=len(self.events), t=t, kind=kind, actor=actor, target=target, before=before, after=after, **extra))
+        return t
+
+    def cast(self, t, p, ability, ahead):
+        side = 1 if p in self.A else -1
+        x, y = self.at(p, t)
+        self.event(t, 'ability', p, ability=ability)
+        e = self.events[-1]
+        aim = self.rng.uniform(-.12, .12)
+        e.update(cast=[*e['apos'], 0], view=[side, aim, 0], land=[max(-36, min(35, x + side * ahead)), max(-26, min(26, y + aim * ahead))])
+
+    # ----- fights -----
+    def strength(self, side):
+        """Log odds this side brings to the next duel, from its habits."""
+        edge, now = self.style[side]['edge'], self.now
+        mine, theirs = (now['att'], now['def'])[::1 if side == 0 else -1]
+        s = 'def' if side else 'att'
+        v = edge.get('all', 0)
+        if self.money[side] in ('pistol', 'eco'):
+            v += edge.get(self.money[side], 0)
+        if mine == theirs == 5:
+            v += edge.get('first_' + s, 0)
+        elif now['plant'] is None:
+            v += edge.get(('up_' if mine > theirs else 'down_') + s, 0) if mine != theirs else 0
+        if mine > theirs and now['plant'] is not None:
+            v += edge.get('up_' + s, 0)
+        if now['plant'] is not None:
+            v += edge.get('retake' if side else 'after_plant', 0)
+        return v + (edge.get('clutch', 0) if mine == 1 else 0)
+
+    def pick(self, ids, first=False):
+        weight = [(3.2 if first else 1.3 if i[-1] == '2' else 1.5) if i[-1] == '0' else 1.7 if first and i[-1] == '2' else .75 if first and i[-1] == '4' else 1 for i in ids]
+        return self.rng.choices(ids, weight)[0]
+
+    def ready_at(self, t):
+        return max(self.events[-1]['t'] + .1 if self.events else 0, t - 1.2)
+
+    def meet(self, t, attackers, defenders, first):
+        """Who fights and where: people who can see each other after a step or two."""
+        last = self.ready_at(t)
+        def reach(p):
+            x, y = self.at(p, last)
+            ways = [(x, y)] + [(x + r * c, y + r * s) for r in (1.5, 3, 4.5) for c, s in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7))]
+            return [q for q in ways if self.land.free(q, .5) and self.land.clear((x, y), q, .5)] or [(x, y)]
+        for _ in range(14):
+            a, d = self.pick(attackers, first), self.pick(defenders, first)
+            A, D = reach(a), reach(d)
+            near = sorted((hypot(p[0] - A[0][0], p[1] - A[0][1]) + hypot(q[0] - D[0][0], q[1] - D[0][1]), p, q) for p in A for q in D)
+            for _, p, q in near:
+                if self.land.clear(p, q, .1):
+                    return a, d, {a: p, d: q}
+        return a, d, {a: A[0], d: D[0]}
+
+    def duel(self, t, attackers, defenders, first=False, bonus=0.):
+        a, d, stand = self.meet(t, attackers, defenders, first)
+        gun = lambda p: dict(classic=-.75, ghost=-.6, sheriff=-.35, spectre=-.15, bulldog=-.05, operator=.35).get(self.players[p]['items'][0], .1) + self.players[p]['armor'] / 250
+        z = gun(a) - gun(d) + self.strength(0) - self.strength(1) + bonus + (HOLD if self.now['plant'] is None else STAY)
+        won = self.rng.random() < 1 / (1 + exp(-z))
+        shooter, victim = (a, d) if won else (d, a)
+        begin = self.ready_at(t)
+        for p in (a, d):  # both step out into view just before the shots, at a pace people can run
+            here, to = self.at(p, begin), stand[p]
+            far = hypot(here[0] - to[0], here[1] - to[1])
+            if far > .1:
+                t = max(t, self.go(p, begin, [to], max(2.2, min(6.4, far / max(.1, t - begin - .1)))))
+        mates = [p for p in (self.A if won else self.D) if p != shooter]
+        help_ = [self.rng.choice(mates)] if mates and self.rng.random() < .34 else []
+        t = self.event(t, 'kill', shooter, victim, **(dict(assists=help_) if help_ else {}))
+        return t, shooter, victim
+
+    # ----- the round -----
+    def play(self):
+        rng, (sa, sd) = self.rng, self.style
+        back, cross, middle = CROSS[self.arena]
+        site = int(rng.random() >= sa['area'])
+        sign = 1 if site else -1
+        roll = rng.random()
+        pace = 'late' if roll < sa['late'] else 'fast' if roll < sa['late'] + sa['fast'] else 'slow'
+        contact = dict(fast=rng.triangular(16, 27, 22), slow=rng.triangular(27, 44, 33), late=rng.uniform(47, 62))[pace]
+        lurkers = set() if rng.random() > sa['lurk'] else set(rng.sample(self.A[1:], 1 + (rng.random() < .35)))
+        tight = rng.random() < sa['group'] + (.2 if pace == 'fast' else 0)
+        lanes = {p: -sign if p in lurkers else sign for p in self.A}
+        movers = []
+        if not tight:  # hold the whole map first, then come together
+            movers = [p for p in self.A if p not in lurkers][2:]
+            for p, lane in zip(movers, rng.choice([(0, -sign), (0, 0), (-sign, 0), (-sign, -sign)])):
+                lanes[p] = lane
+            movers = [p for p in movers if lanes[p] != sign]
+        deep, light = rng.random() < sa['deep'], rng.random() < sa['light']
+        self.holds = FAR_HOLDS if deep else HOLDS
+
+        # attackers walk out of the start, spread over the lane and wait outside the area
+        for i, p in enumerate(self.A):
+            x, y = -35 + rng.uniform(-1.5, 1.5), 3.2 * (i - 2) + rng.uniform(-.8, .8)
+            self.way[p] = [(0, x, y)]
+            lane = lanes[p]
+            slot = (19 + (i - 2) * (1.6 if tight else 2.6) + rng.uniform(-.8, .8)) * lane if lane else rng.uniform(-2.5, 2.5)
+            wait = -15 if not lane else -9 if lane != sign else (-3 if pace == 'fast' else -12) - (0 if tight else [0, 5, 3, 9, 7][i])
+            t = self.go(p, rng.uniform(.2, 1.4), [(-33.5, slot * .8), (-27, slot), (wait + rng.uniform(-1, 1), slot)], face=1)
+            edge = [(5, 21), (-1, 15), (1, 24), (-4, 19), (-7, 14.5)][i]
+            if p in movers:
+                walk = self.land.path(self.at(p, t), self.land.snap((-14, 18 * sign)))
+                far = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip([self.at(p, t)] + walk, walk)) + 16
+                self.go(p, max(t + .2, contact - far / SPEED + rng.uniform(-1, 3)), [walk[-1], (edge[0] + rng.uniform(-1, 1), (edge[1] + rng.uniform(-.8, .8)) * sign)], face=1)
+            elif p not in lurkers:
+                leave = max(t + .2, contact - (hypot(edge[0] - wait, 3) / SPEED + rng.uniform(.3, 1.6)))
+                self.go(p, leave, [(edge[0] + rng.uniform(-1, 1), (edge[1] + rng.uniform(-.8, .8)) * sign)], face=1)
+
+        # defenders take their usual spread
+        one, two = rng.choices([s[:2] for s in sd['splits']], [s[2] for s in sd['splits']])[0]
+        order = self.D[:]
+        rng.shuffle(order)
+        order.sort(key=lambda p: 'operator' not in self.players[p]['items'])  # the sniper anchors first
+        post = {}
+        busy = [0, 0]
+        turns = [0] * one + [1] * two
+        rng.shuffle(turns)
+        for i, p in enumerate(self.D):
+            self.way[p] = [(0, 36.3 + rng.uniform(-.6, .6), 2.4 * (i - 2))]
+        for p in order:
+            s = turns.pop() if turns else None
+            post[p] = s
+            if s is not None and one * two == 0:
+                busy[s] %= 4
+            if s is None:
+                y = rng.uniform(-3, 3)
+                route = [(middle[0], y)] if back > 30 else [(36, 10 * (1 if y > 0 else -1)), (middle[0], 10 * (1 if y > 0 else -1)), (middle[0], y)]
+            else:
+                k = 4 if 'operator' in self.players[p]['items'] else busy[s]
+                busy[s] += k != 4
+                q = self.spot(ANCHORS, s, k)
+                route = [(36, q[1] * .8), q]
+            self.go(p, rng.uniform(.2, 1), route, face=-1)
+
+        # abilities before contact, from the places each team likes
+        dry_a, dry_d = rng.random() < sa['dry'][0], rng.random() < sd['dry'][1]
+        plan = []
+        gap = lambda dry: rng.uniform(8.6, 11) if dry else rng.uniform(1.5, 5)
+        main = [p for p in self.A if p not in lurkers]
+        for p, ability, odds, ahead in ((self.A[2], 'recon-bolt', .62, 24), (self.A[1], 'dark-cover', .7, 20), (self.A[1], 'paranoia', .22, 22), (self.A[0], 'cloudburst', .2, 14)):
+            if p in main and rng.random() < odds:
+                plan.append((contact - gap(dry_a), p, ability, ahead))
+        for p, ability, odds, ahead in ((self.D[3], 'slow-orb', .62, 16), (self.D[2], 'recon-bolt', .6, 24), (self.D[1], 'dark-cover', .55, 16)):
+            if post[p] != 1 - site and rng.random() < odds:
+                plan.append((contact - gap(dry_d), p, ability, ahead))
+        # Every team has a scouting cast it likes to repeat early, from the usual waiting spot.
+        early = rng.uniform(10.5, 15.5)
+        if early < contact - 2 and self.A[2] not in lurkers and rng.random() < .6:
+            plan = [x for x in plan if x[1] != self.A[2]] + [(early, self.A[2], 'recon-bolt', 24)]
+        if post[self.D[4]] is not None and rng.random() < .7:
+            plan.append((rng.uniform(8.2, 9.8), self.D[4], 'trapwire', 5))
+        if not dry_a and not any(p in self.A for _, p, *_ in plan):
+            plan.append((contact - gap(False), main[-1 if main[-1] != self.A[0] else 0], {'0': 'cloudburst', '1': 'dark-cover', '2': 'recon-bolt', '3': 'slow-orb', '4': 'cyber-cage'}[main[-1][-1]], 18))
+        for t, p, ability, ahead in sorted(plan):
+            if t > 4:
+                self.cast(t, p, ability, ahead)
+
+        def ready(ids, t):  # those who have stopped walking near the area
+            return [p for p in ids if self.free(p) <= t + .4 and self.at(p, t)[1] * sign > 9]
+
+        def rotate(t):  # the rest of the defence comes over behind the areas; lurkers follow in front
+            for p in self.D:
+                if post[p] != site:
+                    y = self.at(p, t)[1]
+                    q = self.spot(ANCHORS, site, rng.randrange(5))
+                    route = ([] if abs(y) < 6 else [(back, y * .8)]) + [(back, 14 * sign), q]
+                    self.go(p, t + rng.uniform(.8, 3), route, face=-1)
+                    post[p] = site
+            for p in sorted(lurkers):  # in a fixed order, so that a seed gives the same season every time
+                if p in self.A:
+                    y = self.at(p, t)[1]
+                    self.go(p, t + rng.uniform(1, 5), [(cross, y), (cross, 17 * sign), (rng.uniform(-3, 2), rng.uniform(14, 23) * sign)], face=1)
+                lurkers.discard(p)
+
+        t, first = contact, True
+        away = [p for p in self.A if p in lurkers or lanes[p] == 0]
+        if away and pace != 'fast' and rng.random() < sa['pick']:  # someone meets the enemy before the group does
+            t -= rng.uniform(4, 9)
+            y = self.at(away[0], t)[1]
+            foes = sorted(self.D, key=lambda p: abs(self.at(p, t)[1] - y))[:2]
+            if all(self.free(p) < t - 1 for p in foes):
+                t, *_ = self.duel(t, away[:1], foes, True)
+                first = False
+                t = max(t + rng.uniform(2, 7), contact - 1)
+        bonus = rng.uniform(-.15, .15)
+        quiet = False
+        while True:
+            if not self.D:
+                return self.finish(t, 'opponentEliminated', True)
+            if self.now['plant'] is None and not self.A:
+                return self.finish(t, 'opponentEliminated', False)
+            if self.now['plant'] is not None:
+                return self.after_plant(t, site, sign, rotate, ready)
+            here, there = ready(self.A, t) or [], ready(self.D, t) or []
+            if not first and here:
+                lead = len(here) - len(there)
+                if rng.random() < max(.03, min(.95, EAGER + .2 * lead)) and t + 9 < LIMIT:
+                    carrier = min(here, key=lambda p: (p[-1] in '04', p))
+                    begin = self.go(carrier, t + rng.uniform(.6, 2.2), [(16 + rng.uniform(-2.5, 2.5), (18 + rng.uniform(-2.5, 2.5)) * sign)], face=1)
+                    for i, p in enumerate(q for q in self.A if q != carrier and q not in lurkers):
+                        if light and i:  # cover from outside
+                            self.go(p, max(t + .5, self.free(p)), [self.spot(FAR_HOLDS, site, i)], face=1)
+                            continue
+                        self.go(p, max(t + .5, self.free(p) if self.free(p) < t + 4 else t + .5), [self.spot(self.holds, site, i)], face=1)
+                    for p in there:  # the defence gives up the area and waits for help
+                        self.go(p, t + rng.uniform(.3, 1.4), [(31 + rng.uniform(-2, 3), rng.uniform(13, 24) * sign)], face=-1)
+                    down = begin + PLANT
+                    if len(there) and rng.random() < .3:  # someone peeks while the spike goes down
+                        moment = begin + rng.uniform(.8, PLANT - .6)
+                        others = [p for p in self.A if p != carrier and self.free(p) < moment]
+                        if others:
+                            self.duel(moment, others, there)
+                    if not self.D:
+                        return self.finish(self.events[-1]['t'], 'opponentEliminated', True)
+                    if down < LIMIT:
+                        t = self.event(down, 'plant', carrier)
+                        continue
+            if not here or not there:  # nobody to fight yet
+                t += 1
+                if not first and t < LIMIT - 1:
+                    self.push(t, sign, here, there, site)
+                if t >= LIMIT - 1:
+                    return self.finish(LIMIT, 'timeExpired', False)
+                if first:
+                    rotate(t)
+                    first = t < contact + 2
+                continue
+            t, shooter, victim = self.duel(t, here, there, first, bonus)
+            if first:
+                rotate(t)
+                first = False
+            quiet = quiet or rng.random() < .05
+            if not self.D or not self.A:
+                continue
+            t += rng.uniform(.9, 3.6) if rng.random() < .42 else rng.uniform(3, 8) + (rng.uniform(15, 40) if quiet and rng.random() < .5 else 0)
+            if t >= LIMIT - 1:
+                return self.finish(LIMIT, 'timeExpired', False)
+
+    def push(self, t, sign, here, there, site):
+        """With one side gone from the area, the other closes in."""
+        for i, p in enumerate(self.A):
+            if self.free(p) < t - 1 and self.at(p, t)[0] < 4:
+                self.go(p, t, [self.spot(self.holds, site, i)], 3.4, face=1)
+
+    def after_plant(self, t, site, sign, rotate, ready):
+        rng, plant = self.rng, self.now['plant']
+        rotate(t)
+        for i, p in enumerate(self.A):
+            self.go(p, max(t + rng.uniform(.3, 1.2), 0), [self.spot(self.holds, site, i)], face=1)
+        give_up = len(self.D) <= len(self.A) - 2 and rng.random() < .45
+        solo = len(self.D) > 1 and self.A and not give_up and rng.random() < self.style[1]['solo']
+        if solo:  # one goes straight in while the others are still on their way
+            lead = min(self.D, key=lambda p: hypot(self.at(p, t)[0] - 16, self.at(p, t)[1] - 18 * sign))
+            for p in self.D:
+                if p != lead:
+                    self.go(p, t + .2, [(35.5, rng.uniform(-4, 4))], face=-1)
+            self.go(lead, t + .2, [(27 + rng.uniform(-2, 2), rng.uniform(15, 23) * sign)], face=-1)
+            t, *_ = self.duel(t + rng.uniform(3.2, 5.5), self.A[:], [lead])
+            if not self.D or not self.A:
+                give_up = False
+        t += rng.uniform(4, 9)
+        if not give_up and self.D and rng.random() < .68:  # clear the way with an ability
+            p = min(self.D, key=lambda q: (q[-1] not in '123', self.free(q)))
+            self.cast(max(t - rng.uniform(1, 3), plant + 1), p, {'1': 'paranoia', '2': 'recon-bolt', '3': 'slow-orb'}.get(p[-1], 'cyber-cage' if p[-1] == '4' else 'cloudburst'), 16)
+        for i, p in enumerate(self.D):  # closer to the spike, together
+            if self.free(p) < t + 3:
+                self.go(p, max(t - 2.5, self.free(p)), [(26 + rng.uniform(-2.5, 3), rng.uniform(13, 24) * sign)], 3.6, face=-1)
+        spike = SITES[site]
+        while True:
+            left = plant + FUSE - t
+            if not self.D:
+                return self.finish(self.events[-1]['t'], 'opponentEliminated', True)
+            near = [p for p in self.D if self.at(p, t)[1] * sign > 9 and self.free(p) <= t + 3]
+            if give_up or left < DEFUSE + 1.5:
+                for p in self.D:  # save the guns
+                    if self.free(p) < t + 3:
+                        self.go(p, max(t, self.free(p)), [(36, self.at(p, t)[1] * .9)], face=1)
+                return self.finish(plant + FUSE, 'bombExploded', True)
+            if near and (not self.A or len(self.A) <= 2 and rng.random() < .13):
+                p = min(near, key=lambda q: hypot(self.at(q, t)[0] - spike[0], self.at(q, t)[1] - spike[1]))
+                begin = self.go(p, max(t + .3, self.free(p)), [(spike[0] + 1, spike[1])], face=-1)
+                if plant + FUSE - begin < DEFUSE + .2:
+                    return self.finish(plant + FUSE, 'bombExploded', True)
+                begin = self.event(begin + .1, 'defuse_start', p)
+                if self.A:
+                    moment = begin + rng.uniform(1.2, 5.5)
+                    if rng.random() < .75:
+                        self.duel(moment, self.A[:], [p], bonus=1.5)
+                        if p in self.dead:
+                            t = moment + rng.uniform(1.5, 4)
+                            continue
+                return self.finish(begin + DEFUSE, 'bombDefused', False, p)
+            if not near or not self.A:
+                t += 1
+                continue
+            t, *_ = self.duel(t, self.A[:], near, bonus=.12)
+            t += rng.uniform(.9, 3.4) if rng.random() < .45 else rng.uniform(3, 9)
+
+    def finish(self, t, how, won, actor=None):
+        kind = dict(bombExploded='explode', bombDefused='defuse', timeExpired='timeout').get(how)
+        if kind:
+            t = self.event(t, kind, actor)
+        self.now['final'] = int(won)
+        self.win = dict(t=round(t, 1), type=how, team=self.teams[not won])
+        return self
+
+    # ----- the feed's own format -----
+    def out(self, game, n):
+        end, tracks, snaps = self.win['t'], {}, []
+        for p, w in self.way.items():
+            stop = min(end, self.dead.get(p, end))
+            pts = [q for q in w if q[0] < stop] + [(stop, *self.at(p, stop))]
+            full = [pts[0]]
+            for a in pts[1:]:  # people who hold a spot still shift their weight
+                b = full[-1]
+                while a[0] - b[0] > 6 and hypot(a[1] - b[1], a[2] - b[2]) < 1.5:
+                    s = 1 if len(full) % 2 else -1
+                    b = (b[0] + 5, b[1] + .12 * s, b[2] + .5 * s)
+                    full.append(b)
+                full.append(a)
+            self.way[p] = full
+            tracks[p] = [[round(t, 2), round(y, 1), 0, round(-x, 1)] for t, x, y in full]
+            times = sorted({float(t) for t in range(0, int(stop) + 1)} | {e['t'] for e in self.events if p in (e.get('actor'), e.get('target')) and e['t'] <= stop})
+            snaps += [(t, p, *(round(100 * v) for v in self.at(p, t))) for t in times]
+        snaps.sort(key=lambda s: s[0])
+        att, defense = self.teams
+        return dict(game=game, series=game, n=n, map=self.arena, att=att, att_won=self.win['team'] == att, win=self.win, start=self.start, players=self.players,
+                    events=self.events, snaps=snaps, t0=(n - 1) * 115, **{'def': defense}), tracks
+
+
+def play(rng, game, n, att, defense, arena, money, styles=STYLE):
+    return Round(rng, att, defense, arena, money, styles).play().out(game, n)
+
+
+def states(r):
+    """Every five seconds and around every event, as the real model's training does."""
+    out, last, tick = [r['start']], r['start'], 5
+    for e in r['events'] + [dict(t=r['win']['t'], after=None, before=None)]:
+        while tick < e['t']:
+            out.append(dict(last, t=tick))
+            tick += 5
+        if e['after'] is not None and 'final' not in e['after']:
+            out += [e['before'], dict(e['after'], new=e['kind'] in ('kill', 'plant'))]
+            last = e['after']
+    return out
+
+
+def sample(seed, rounds=800):
+    """Rounds between two teams without any habits or strengths of their own, each as (states, attack won)."""
+    rng, out = random.Random(seed), []
+    for i in range(rounds):
+        money = rng.choices([('full', 'full'), ('pistol', 'pistol'), ('eco', 'full'), ('full', 'eco'), ('half', 'full'), ('full', 'half')], [8, 1, 1, 1, 1, 1])[0]
+        r, _ = play(rng, 'fit', 2, '79', '80', list(CROSS)[i % 3], money, {})
+        out.append((states(r), r['att_won']))
+    return out
+
+
+def fit():
+    from concurrent.futures import ProcessPoolExecutor
+    import numpy as np
+    from sklearn.linear_model import LogisticRegression
+    with ProcessPoolExecutor(4) as pool:
+        *train, test = pool.map(sample, range(5))
+    rows, tap = dict(before=[], after=[]), []
+    for S, won in (x for part in train for x in part):
+        for s in S:
+            if not s['att'] or not s['def']:
+                continue
+            if s.get('defuse') is not None:
+                tap.append(won)
+            elif s['plant'] is None and s['t'] < 60:
+                rows['before'].append((*Odds.shape(s), won, 1 / len(S)))
+            elif s['plant'] is not None and s['t'] < s['plant'] + 21:
+                rows['after'].append((*Odds.shape(s), won, 1 / len(S)))
+    for name, v in rows.items():
+        v = np.array(v, float)
+        m = LogisticRegression().fit(v[:, :2], v[:, 2], sample_weight=100 * v[:, 3])
+        print(name.upper(), tuple(round(float(x), 3) for x in (*m.intercept_, *m.coef_[0])))
+        setattr(Odds, name.upper(), (float(m.intercept_[0]), *map(float, m.coef_[0])))
+    Odds.TAP = float(np.mean(tap))
+    cells, rule, logit = {}, Odds(), lambda q: log(q / (1 - q))
+    for S, won in (x for part in train for x in part):
+        for s in S:
+            if s.get('new') and s['att'] and s['def'] and s.get('defuse') is None and (s['t'] < 60 if s['plant'] is None else s['t'] < s['plant'] + 21):
+                cells.setdefault(f"{s['att']}{'v' if s['plant'] is None else 'x'}{s['def']}", []).append((won, rule.one(s)))
+    for name, v in cells.items():
+        won, said = np.array(v, float).T
+        n = len(v)
+        cells[name] = round((logit((won.sum() + 1) / (n + 2)) - logit(said.mean())) * n / (n + 40), 2)
+    Odds.CELL = dict(sorted(cells.items()))
+    print('CELL', Odds.CELL)
+    print('TAP', round(Odds.TAP, 3), len(tap))
+    check(test)
+
+
+def check(test):
+    import numpy as np
+    odds, said, was, w, late = Odds(), [], [], [], []
+    for S, won in test:
+        p = odds.many(S)
+        said += p
+        was += [won] * len(S)
+        w += [1 / len(S)] * len(S)
+        late += [(q, won) for q, s in zip(p, S) if s['plant'] is not None and s.get('defuse') is None and s['plant'] + FUSE - s['t'] < DEFUSE]
+    said, was, w = map(np.array, (said, np.array(was, float), w))
+    for b in range(10):
+        m = (said >= b / 10) & (said < (b + 1) / 10 + (b == 9))
+        if m.any():
+            print(f'said {np.average(said[m], weights=w[m]):.2f}  was {np.average(was[m], weights=w[m]):.2f}  rounds {w[m].sum():.0f}')
+    print('no defuse fits:', len(late), 'states, attack won', f'{np.mean([x[1] for x in late]):.3f}', 'said at least', round(min(x[0] for x in late), 3))
+    print('attack wins', round(np.mean([won for _, won in test]), 3))
+
+
+if __name__ == '__main__':
+    fit()

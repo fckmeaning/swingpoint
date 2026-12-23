@@ -1,6 +1,6 @@
 # SwingPoint data contract
 
-Run `python pipeline/demo.py` to regenerate demo/ from seed 711. Serve its contents at /data/ in demo mode. Everything there is fictional, including Relay, its arena geometry, and the odds. Never mix it with a licensed build. IDs are strings. Times are seconds since round start except match t0 (seconds since the first round). Probabilities and deltas are fractions from attack's perspective unless specified. Coordinates are metres. Dates use YYYY-MM-DD. Fields below are required at the file root (arrays describe their elements).
+Run `python pipeline/demo.py` to regenerate demo/ (about 40 seconds; the seed is in the file and gives the same bytes every time). Serve its contents at /data/ in demo mode. Everything there is fictional, including Relay, its arena geometry, and the odds. Never mix it with a licensed build. IDs are strings. Times are seconds since round start except match t0 (seconds since the first round). Probabilities and deltas are fractions from attack's perspective unless specified. Coordinates are metres. Dates use YYYY-MM-DD. Fields below are required at the file root (arrays describe their elements).
 
 | File | Fields | Example |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Run `python pipeline/demo.py` to regenerate demo/ from seed 711. Serve its conte
 
 ## Season
 Team and player lookups map IDs to display names and [name,team]. what maps decision codes to [side,label]. price is a list of decision estimates (empty when unmeasured). maps keys are arena names with cx,cy centre, size [width,height], sites and openings (five positions per opening), spread (mean distance to nearest site). Feed pairs [x,y] become world [y-cy,height,cx-x].
-Each round has sid (match), game, n, date, patch, map, att and def team IDs, won (attack), how, p0, load [attack,defence] in credits, agents by player, seen (optional zero-based open and site, plant and known times), rows and kills.
+Each round has sid (match), game, n, date, patch, map, att and def team IDs, won (attack), how, p0, load [attack,defence] in credits, agents by player, seen (optional zero-based open and site, plant and known times, setup), was (only after a transfer), rows and kills.
 Rows use [side,code,flag or null for situation,side odds,time,position or null,player or null]. Kills use [time,killer,victim,weapon,x1,y1,x2,y2,killer gain,traded flag].
 Headline is optional when no finding qualifies. Situations and habits share the same false discovery test family per team. Habit error includes peer uncertainty and a smoothed binomial floor, assuming independent groups. won and odds are side means, gain their difference, half the match-clustered 95% margin.
 
@@ -26,14 +26,14 @@ Match rounds include id, game, map, n, att, def, winner, how, end, t0, low [winn
 Replay players carry name, team, agent, role, loadout (credits), armor, items, optional rating and swing (duel,damage,utility,assist,trade,objective,death in own-side probability). clock accounts for unassigned changes. Tracks are [t,X,Y,Z]. Events have t,kind,p,d,credit [[player,category,delta]], optional actor,target,weapon,assists,trade,amount,source,apos,bpos,ability,cast,view,family,to,how,path,setup. Cast is origin. Destination is illustrative.
 
 ## Map assets
-*.plan.png is a top-down RGBA plan, e.g. relay.plan.png. *.light.png stores baked lighting, e.g. relay.light.png. *.mesh.bin packs little-endian float32 or uint32 (type u) arrays indexed by buffers with byte off and element count n, e.g. wallPos. floor and wall use Pos and Nor triples and Idx triangles, wallLight pairs and wallCut scalars, rimPos and rimIdx outline geometry. table is height, sun a direction. *.tops.bin is a row-major byte grid, e.g. relay.tops.bin. tops gives rows, cols, cell width, low and step for height = low + byte Ã— step.
+*.plan.png is a top-down RGBA plan, e.g. relay.plan.png. *.light.png stores baked lighting, e.g. relay.light.png. *.mesh.bin packs little-endian float32 or uint32 (type u) arrays indexed by buffers with byte off and element count n, e.g. wallPos. floor and wall use Pos and Nor triples and Idx triangles, wallLight pairs and wallCut scalars, rimPos and rimIdx outline geometry. table is height, sun a direction. *.tops.bin is a row-major byte grid, e.g. relay.tops.bin. tops gives rows, cols, cell width, low and step for height = low + byte × step.
 
 ## Measurement
 | File | Fields | Example |
 | --- | --- | --- |
 | accuracy.json | model rounds matches accuracy brier | model = "out-of-fold trees" |
 
-Each metric gives value, low and high (95% match-clustered interval). Accuracy uses attack probability >= 0.5. Brier is mean squared probability error. Season scoring holds entire matches out across five folds, weighting states equally within each round. Each fold uses 150 histogram boosting iterations, 15 leaves, learning rate 0.08 and fixed monotone constraints for player counts, health, equipment and pre-match strength. A fold uses a smoothed headcount, spike and clock table when there are fewer than ten matches in the season, fewer than 400 training states or a single training outcome. Model selection for new uploads is separate. New uploads outside the season use the shipped model. Demo metrics evaluate only initial scripted odds. Each extra player moves scripted odds by 12 percentage points before a plant or 15 after. The equipment adjustment compares average loadout credits per survivor, capped at 20 points. Real results and before/after comparisons are **not measured** here.
+Each metric gives value, low and high (95% match-clustered interval). Accuracy uses attack probability >= 0.5. Brier is mean squared probability error. Season scoring holds entire matches out across five folds, weighting states equally within each round. Each fold uses 150 histogram boosting iterations, 15 leaves, learning rate 0.08 and fixed monotone constraints for player counts, health, equipment and pre-match strength. A fold uses a smoothed headcount, spike and clock table when there are fewer than ten matches in the season, fewer than 400 training states or a single training outcome. Model selection for new uploads is separate. New uploads outside the season use the shipped model. Demo metrics evaluate only initial scripted odds. The demo odds are a rule of their own, described under Demo coverage.
 The site reader estimates which area **conditional on a plant**. Rounds without plants have no target, no site prediction and no readable_20 result. It cannot predict whether a plant will occur.
 
 ## Repeated utility
@@ -56,7 +56,17 @@ Install requirements-dev.txt and run python pipeline/build.py. Without STL_DATA_
 Demo reports, replays, coach and headline include home (preferred team ID "79" throughout, even in matches without Ember). The headline team names the scouted opponent. Resolve its ID from teams for links. Demo ability paths include both endpoints. Run python pipeline/benchmark.py for a synthetic 20-round intake comparison. It checks that serial and worker-pool reports agree. This excludes model training, 3D reconstruction, HTTP and browser rendering.
 
 ### Demo coverage
-The seed builds 54 matches featuring six fictional teams on Relay, Quarry and Spire. Ember rushes the left site. Tidal usually waits and favors the right. Kite often rushes behind recon. Birch often finishes without a plant. Halo favors the right and Orbit the left. These are scripted exhibition tendencies. Each map has a full replay match. Other matches include the opening pistol round, equipment examples from both halves when available, and a different finish where possible. Use rounds/index.json or the round's open flag to enable links.
+`pipeline/exhibit.py` plays out 54 matches between six fictional teams on Relay, Quarry and Spire. People walk around walls, need a clear line to shoot, trade, plant, rotate, retake and defuse against the clock. No winner is decided beforehand. Teams differ only by the habits and strengths listed in `STYLE`, and the season page and the brief have to find them again. The seed was picked so that the opening shows an opponent and a clear lesson; nothing was edited afterwards.
+
+The demo odds are a rule fitted to rounds between two teams without any habits, by `python pipeline/exhibit.py`. It knows players alive, equipment, the clock, the spike and a running defuse. The same command prints how often each stated chance came true on rounds it was not fitted to. Every round of the demo opens in 3D. The demo files are about 20 MB together, and a page loads one round at a time.
+
+`tests/test_exhibit.py` checks walls, walking speed, sight lines, the clock and the reported states. `tests/test_demo.py` regenerates the season and compares every byte.
+
+### The spike clock
+A defuse takes 7 seconds, or 3.5 when an earlier one passed the halfway mark. States carry `defuse` (when a running defuse began, or null) and `half`. When a defuse can no longer finish before the explosion, 45 seconds after the plant, both the demo rule and the real model say 100% for the attackers. The real model also sees how far a running defuse is. Feeds parsed before version 4 have no defuse fields, so rebuild the season after upgrading.
+
+### Transfers, maps and setups
+`players` gives each player's last team. A round played for an earlier team lists that team in `was`. Results for a whole map are compared with what the other teams gain on that map and side, because the odds before a round do not know the map. The opening's headline is tested in one family with every other result and habit of the league. `seen.setup` counts the defenders nearest to each plant area, within 24 m, at 20 seconds. The rest are in between. It needs all five alive.
 
 ### How to interpret team strength
 Each season fold rebuilds its training ratings without updating them from any excluded match. The prediction for a held-out match uses only that team's prior results at match start. The model can train on other matches from later dates, so these are retrospective scouting estimates. The separate player leaderboard sets the strength difference to zero to compare players on a common basis. Rebuild the season model after upgrading.
@@ -67,4 +77,4 @@ GET /api/ready returns HTTP 200 with {"ok":true} when the local model, ratings a
 ### Opening replay for a local season
 The final export in `python pipeline/build.py --real --team 79` writes rounds/index.json, round.json and, when supported, headline.json. The opening uses the selected team's side and a round that illustrates the direction of a qualifying result. The same sample and multiple-testing rules apply as on the season page. If there is no qualifying example, the app opens an available replay without a season claim. A team with no replays fails the export and the build names the failed step. Changing --team reruns the final export.
 
-The demo also selects extra replays to cover every published cast group and every overall Operator hold cell. Run python -m pytest tests/test_evidence.py to check them against the indexed 3D events and interpolated positions at 10 seconds. Licensed replay coverage depends on the team exported.
+Every demo round has a replay. Run python -m pytest tests/test_evidence.py to check published ability groups and Operator holds against the 3D files. Licensed replay coverage depends on the team exported.

@@ -20,21 +20,36 @@ import ingest
 MODEL = ingest.ROOT / ".derived" / "winprob.pkl"
 REPORT = ingest.ROOT / ".derived" / "winprob_report.json"
 STEP = 5.0  # seconds between the extra states sampled through a round
-NAMES = ["att", "def", "diff", "att_hp", "def_hp", "att_load", "def_load", "planted", "left", "elo"]
+NAMES = ["att", "def", "diff", "att_hp", "def_hp", "att_load", "def_load", "planted", "left", "defused", "elo"]
+FUSE, DEFUSE = 45.0, 7.0  # seconds from plant to explosion, and to defuse; a defuse stopped halfway resumes there
+
+
+def need(s):
+    """Seconds on the spike that a defuse started now would take."""
+    return DEFUSE / 2 if s.get("half") else DEFUSE
+
+
+def too_late(s):
+    """Nobody can finish a defuse any more. A state from a feed without defuse events cannot tell."""
+    if s["plant"] is None or "defuse" not in s:
+        return False
+    begin = s["defuse"] if s["defuse"] is not None else s["t"]
+    return begin + need(s) > s["plant"] + FUSE + .25  # the feed's clock is not exact
 
 
 def features(s, elo):
-    """One game state as numbers. `left` is seconds left on the clock that matters right now."""
+    """One game state as numbers. `left` is seconds left on the clock that matters right now, `defused` how far a running defuse is."""
     planted = s["plant"] is not None and s["t"] >= s["plant"]
     left = 45 - (s["t"] - s["plant"]) if planted else 100 - s["t"]
     return [s["att"], s["def"], s["att"] - s["def"], s["att_hp"] / 100, s["def_hp"] / 100, s["att_load"] / 1000,
-            s["def_load"] / 1000, float(planted), min(100.0, max(0.0, left)), elo / 400]
+            s["def_load"] / 1000, float(planted), min(100.0, max(0.0, left)),
+            0.0 if s.get("defuse") is None else min(1.0, max(0.0, 1 - (need(s) - (s["t"] - s["defuse"])) / DEFUSE)), elo / 400]
 
 
 def states(r):
     """States around each change plus a regular time grid. Terminal events are left out: they give the answer away."""
     out, last, end = [r["start"]], r["start"], r["win"]["t"]
-    marks = [e for e in r["events"] if e["kind"] in ("kill", "selfkill", "teamkill", "revive", "plant", "damage")]
+    marks = [e for e in r["events"] if e["kind"] in ("kill", "selfkill", "teamkill", "revive", "plant", "damage", "defuse_start", "defuse_stop")]
     tick = STEP
     for e in marks:
         while tick < e["t"]:
@@ -132,7 +147,7 @@ def ece(y, p, w, bins=15):
     return float(out)
 
 
-SIGNS = [1, -1, 1, 1, -1, 1, -1, 0, 0, 1]
+SIGNS = [1, -1, 1, 1, -1, 1, -1, 0, 0, -1, 1]
 
 
 def tree(leaves=15, lr=.08, iters=150):
@@ -304,7 +319,7 @@ class Odds:
         if self.kind == "trees" and self.cal is not None:
             p = self.cal.predict(p)
         for i, s in enumerate(sts):
-            if s["def"] == 0:
+            if s["def"] == 0 or too_late(s):
                 p[i] = 1.0
             elif s["att"] == 0 and s["plant"] is None:
                 p[i] = 0.0

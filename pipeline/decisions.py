@@ -105,7 +105,7 @@ def scan(r):
     changes = life_changes(ev)
 
     def living(t):
-        return {p for p in P if bisect_right(changes[p],t) % 2 == 0}
+        return [p for p in P if bisect_right(changes[p],t) % 2 == 0]  # in a fixed order, so averages round the same way every time
     foes = [e for e in ev if e["kind"] in ("kill", "damage") and e.get("actor") in side and e.get("target") in side and side[e["actor"]] != side[e["target"]]]
     plant = next((e for e in ev if e["kind"] == "plant" and e.get("actor") in side), None)
     end = r["win"]["t"]

@@ -7,7 +7,7 @@ import { DEMO, homeTeam, setHome } from './home.js'
 import { tabs } from './tabs.js'
 import { NAME, name } from './words.js'
 import { counted, drill } from './advice.js'
-import { findings, gather, tidy } from './stats.js'
+import { findings, gather, teamOf, tidy } from './stats.js'
 import { drawOperator } from './operator.js'
 import { choose, chosen, drawUtility } from './utility.js'
 import { $, day, el, json, keepFocus, keepPlace, nice, pct, side, signed as points, svg } from './util.js'
@@ -40,8 +40,8 @@ function fields() {
   return [
     ['team', 'Team', by(Object.keys(D.teams).filter(t => played[t] >= (DEMO ? 1 : 150) || t === US || t === F.team), teamName).map(t => [t, teamName(t)]), null], ['map', 'Map', some(r => [r.map]).sort().map(m => [m, nice(m)]), 'All maps'],
     ['side', 'Side', [['att', 'Attack'], ['def', 'Defence']], 'Both sides'], ['foe', 'Opponent', by(some(r => [r.att === F.team ? r.def : r.att]), teamName).map(t => [t, teamName(t)]), 'All opponents'],
-    ['player', 'Player', by(some(r => Object.keys(r.agents).filter(p => D.players[p][1] === F.team)), p => D.players[p][0].toLowerCase()).map(p => [p, D.players[p][0]]), 'All players'],
-    ['agent', 'Agent', some(r => Object.entries(r.agents).filter(([p]) => D.players[p][1] === F.team).map(x => x[1])).sort().map(a => [a, nice(a)]), 'Any agent'],
+    ['player', 'Player', by(some(r => Object.keys(r.agents).filter(p => teamOf(D, r, p) === F.team)), p => D.players[p][0].toLowerCase()).map(p => [p, D.players[p][0]]), 'All players'],
+    ['agent', 'Agent', some(r => Object.entries(r.agents).filter(([p]) => teamOf(D, r, p) === F.team).map(x => x[1])).sort().map(a => [a, nice(a)]), 'Any agent'],
     ['weapon', 'Weapon', some(r => r.kills.map(k => k[3])).sort().map(w => [w, nice(w)]), 'Any weapon'], ['patch', 'Patch', some(r => [r.patch]).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map(p => [p, p]), 'All patches']]
 }
 function drawFilters() {
@@ -72,16 +72,16 @@ let dots = [], shown = ''
 function drawMap(G, sel) {
   const maps = [...new Set(G.rounds.map(x => x.r.map))].filter(m => D.maps[m]), count = m => G.rounds.filter(x => x.r.map === m).length
   shown = F.map || maps.sort((a, b) => count(b) - count(a))[0]
-  const M = D.maps[shown], ours = p => D.players[p][1] === F.team
+  const M = D.maps[shown], ours = (r, p) => teamOf(D, r, p) === F.team
   $('#hp').textContent = shown ? `${nice(shown)}${F.map ? '' : ', the most played map here'}` : 'No map for these filters'
   keepFocus($('#layers'), () => $('#layers').replaceChildren(...Object.entries(LAYERS).filter(([k]) => k !== 'focus' || sel).map(([k, [t]]) => { const b = el('button', '', k === 'focus' ? name(sel.what) : t); b.type = 'button'; b.setAttribute('aria-pressed', layer === k); b.onclick = () => { layer = k; drawMap(G, sel) }; return b })))
   if (!M) { $('#map').hidden = true; return } $('#map').hidden = false
   dots = []
   const add = (x, y, r, s, t, text) => dots.push({ u: .5 + (y / 1 - M.cy) / M.size[0], v: .5 - (x / 1 - M.cx) / M.size[1], r, s, t, text })
   const mineKills = G.kills.filter(x => x.r.map === shown && (!F.weapon || x.k[3] === F.weapon)), nm = p => D.players[p][0]
-  if (layer === 'kills') for (const { r, s, k } of mineKills) { if (ours(k[1]) && (!F.player || k[1] === F.player) && (k[4] || k[5])) add(k[4], k[5], r, s, k[0], `${nm(k[1])} kills ${nm(k[2])}, ${nice(k[3])}`) }
-  if (layer === 'deaths') for (const { r, s, k } of mineKills) if (ours(k[2]) && (!F.player || k[2] === F.player)) add(k[6], k[7], r, s, k[0], `${nm(k[2])} dies to ${nm(k[1])}, ${nice(k[3])}`)
-  if (layer === 'first') for (const { r, s } of G.rounds) { if (r.map !== shown) continue; const k = r.kills.find(k => ours(k[2])); if (k && (!F.player || k[2] === F.player) && (!F.weapon || k[3] === F.weapon)) add(k[6], k[7], r, s, k[0], `${nm(k[2])} is lost first`) }
+  if (layer === 'kills') for (const { r, s, k } of mineKills) { if (ours(r, k[1]) && (!F.player || k[1] === F.player) && (k[4] || k[5])) add(k[4], k[5], r, s, k[0], `${nm(k[1])} kills ${nm(k[2])}, ${nice(k[3])}`) }
+  if (layer === 'deaths') for (const { r, s, k } of mineKills) if (ours(r, k[2]) && (!F.player || k[2] === F.player)) add(k[6], k[7], r, s, k[0], `${nm(k[2])} dies to ${nm(k[1])}, ${nice(k[3])}`)
+  if (layer === 'first') for (const { r, s } of G.rounds) { if (r.map !== shown) continue; const k = r.kills.find(k => ours(r, k[2])); if (k && (!F.player || k[2] === F.player) && (!F.weapon || k[3] === F.weapon)) add(k[6], k[7], r, s, k[0], `${nm(k[2])} is lost first`) }
   if (layer === 'plants') for (const { r, s } of G.rounds) { if (r.map !== shown) continue; const x = r.rows.find(x => x[1] === 'after_plant'); if (x?.[5]) add(x[5][0], x[5][1], r, s, x[4], s === 'att' ? 'Plants' : 'Enemy plants') }
   if (layer === 'focus' && sel) for (const x of sel.v) if (x.r.map === shown && x.at) add(x.at[0], x.at[1], x.r, x.s, x.t, name(sel.what))
   const img = $('#map img'); img.src = `/data/${shown}.plan.png`; img.alt = `Plan of ${nice(shown)}`; img.style.aspectRatio = `${M.size[0]}/${M.size[1]}`
@@ -186,8 +186,8 @@ function drawTables(G) {
   $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Other teams'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
   // players: duels only, so this table is not the career rating
   const P = {}, get = p => P[p] ??= { rounds: 0, k: 0, d: 0, fk: 0, fd: 0, net: 0, op: 0, opd: 0, opr: new Set(), opw: 0, traded: 0 }
-  for (const { r, won } of G.rounds) { for (const p in r.agents) if (D.players[p][1] === F.team) get(p).rounds++
-    r.kills.forEach((k, i) => { const [a, v] = [k[1], k[2]], mine = D.players[a][1] === F.team; if (F.weapon && k[3] !== F.weapon) return
+  for (const { r, won } of G.rounds) { for (const p in r.agents) if (teamOf(D, r, p) === F.team) get(p).rounds++
+    r.kills.forEach((k, i) => { const [a, v] = [k[1], k[2]], mine = teamOf(D, r, a) === F.team; if (F.weapon && k[3] !== F.weapon) return
       if (mine) { const q = get(a); q.k++; q.net += k[8]; if (!i) q.fk++; if (k[3] === 'operator') { q.op++; if (!q.opr.has(r.id)) { q.opr.add(r.id); q.opw += won } } } else { const q = get(v); q.d++; q.net -= k[8]; q.traded += k[9]; if (!i) q.fd++; if (k[3] === 'operator') q.opd++ } }) }
   const L = Object.entries(P).filter(([p, q]) => q.rounds >= 10 && (!F.player || p === F.player)).sort((a, b) => b[1].net / b[1].rounds - a[1].net / a[1].rounds), per = (x, n) => (x / n * 100).toFixed(0)
   $('#psub').textContent = `Duels only, per 100 rounds${F.weapon ? `, ${nice(F.weapon)} only` : ''}. Net is how far the player's kills and deaths moved the chance to win, in rounds.`

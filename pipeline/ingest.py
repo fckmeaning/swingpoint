@@ -19,7 +19,7 @@ import zstandard
 ROOT = Path(os.getenv("SWING_OUTPUT_DIR",Path(__file__).resolve().parents[1])).resolve()
 DATA = Path(os.environ.get("STL_DATA_DIR", ROOT.parent / "grid-data" / "stl-hackathon-2026-grid-starter"))
 OUT = ROOT / ".derived" / "series"
-VERSION = 3
+VERSION = 4
 
 
 def lines(path):
@@ -81,6 +81,8 @@ class Round:
         # Health plus armour. The feed takes damage off health alone and settles armour only at death.
         self.hp = {p: 100 + v["armor"] for p, v in self.players.items()}
         self.plant = None
+        self.fixer = self.defuse = None  # who is on the spike, and since when
+        self.half = False  # a defuse stopped halfway starts again from there
         self.events, self.snaps, self.last = [], [], {}
         self.win = None
 
@@ -92,8 +94,13 @@ class Round:
             "t": t, "att": len(f(att)), "def": len(f(dfn)),
             "att_hp": sum(self.hp[p] for p in f(att)), "def_hp": sum(self.hp[p] for p in f(dfn)),
             "att_load": sum(self.players[p]["loadout"] for p in f(att)), "def_load": sum(self.players[p]["loadout"] for p in f(dfn)),
-            "plant": self.plant,
+            "plant": self.plant, "defuse": self.defuse, "half": self.half,
         }
+
+    def let_go(self, t):
+        if self.defuse is not None:
+            self.half = self.half or t - self.defuse >= 3.5
+        self.fixer = self.defuse = None
 
 
 KEEP = {
@@ -173,11 +180,17 @@ def parse(sid, games, feed=None, extra=None):
                         cur.hp[row["target"]] = max(1, cur.hp[row["target"]] - row["amount"])
                 if k in ("kill", "selfkill", "teamkill"):
                     cur.alive.discard(row["target"])
+                    if row["target"] == cur.fixer:
+                        cur.let_go(t)
                 elif k == "revive" and row["target"] in cur.hp:
                     cur.alive.add(row["target"])
                     cur.hp[row["target"]] = 100
                 elif k == "plant":
                     cur.plant = t
+                elif k == "defuse_start":
+                    cur.fixer, cur.defuse = row["actor"], t
+                elif k == "defuse_stop" and row["actor"] == cur.fixer:
+                    cur.let_go(t)
                 row["after"] = cur.state(t)
                 cur.events.append(row)
             if kind == "team-won-round":

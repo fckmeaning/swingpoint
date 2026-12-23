@@ -5,7 +5,7 @@ Credit rules, all zero-sum between the two sides:
           against the killer's 65, missing parts are shared out again; the victim carries the full minus
   utility damage and kills dealt by an ability itself
   damage  the change from lost health goes to the shooter, the minus to the one hit
-  plant, defuse   to the player who did it, the minus shared by the opponents still alive; an explosion goes to the clock
+  plant, defuse   to the player who did it, starting a defuse included, the minus shared by the opponents still alive; an explosion goes to the clock
   clock   everything that drifted between events: nobody's credit, shown openly
 Usage: python export_round.py <series_id> <map> <round>      |  python export_round.py --rank <team_id> [map]
 """
@@ -70,7 +70,7 @@ def analyse(r, odds, elo):
         elif e["kind"] == "damage" and who in side and hit in side and side[who] != side[hit]:
             give(who, "damage" if e.get("source") in utility.BARE else "utility", d * side[who])
             give(hit, "damage", -d * side[who])
-        elif e["kind"] in ("plant", "defuse") and who in side:
+        elif e["kind"] in ("plant", "defuse_start", "defuse") and who in side:
             give(who, "objective", d * side[who])
             foes = sorted(x for x in alive if side[x] != side[who]) or [x for x in side if side[x] != side[who]]
             for x in foes:  # nobody in particular lost the site, so the living opponents share it

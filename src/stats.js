@@ -14,6 +14,8 @@ export function tail(t, df) {
   for (let k = odd ? 3 : 2; k < df; k += 2) sum += term *= (k - 1) / k * c * c
   return Math.max(0, 1 - (odd ? 2 / Math.PI * (a + Math.sin(a) * sum) : Math.sin(a) * sum))
 }
+// A player's team in one round: `was` keeps the rounds played before a transfer.
+export const teamOf = (D, r, p) => r.was?.[p] ?? D.players[p]?.[1]
 const inScope = (F, r, s) => (!F.map || r.map === F.map) && (!F.side || s === F.side) && (!F.patch || r.patch === F.patch)
 
 // F: { team, map, side, foe, agent, player, patch }. Empty means any.
@@ -22,7 +24,7 @@ export function gather(D, F) {
   for (const r of D.rounds) for (const s of ['att', 'def']) {
     if (!inScope(F, r, s)) continue
     const t = r[s], foe = s === 'att' ? r.def : r.att, own = t === F.team
-    if (own && (F.foe && foe !== F.foe || F.agent && !Object.entries(r.agents).some(([p, a]) => a === F.agent && D.players[p][1] === t && (!F.player || p === F.player)) || F.player && !r.agents[F.player])) continue
+    if (own && (F.foe && foe !== F.foe || F.agent && !Object.entries(r.agents).some(([p, a]) => a === F.agent && teamOf(D, r, p) === t && (!F.player || p === F.player)) || F.player && !r.agents[F.player])) continue
     if (own) { const won = r.won === (s === 'att'); rounds.push({ r, s, won }); for (const k of r.kills) kills.push({ r, s, k }) }
     for (const x of r.rows) { if (x[0] !== s) continue
       const key = x[1] + '|' + s, M = own ? mine : peers; let a = M.get(key); if (!a) M.set(key, a = [])
@@ -32,7 +34,11 @@ export function gather(D, F) {
   if (!F.map) for (const { r, s, won } of rounds) { const key = `map:${r.map}|${s}`; let a = mine.get(key); if (!a) mine.set(key, a = []); a.push({ r, s, yes: null, p: s === 'att' ? r.p0 : 1 - r.p0, t: 0, at: null, won }) }
   const results = [], habits = []
   for (const [key, v] of mine) { const [what, s] = key.split('|'), yes = v[0].yes !== null
-    if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds: v.reduce((a, x) => a + x.p, 0) / v.length }) }
+    if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); let odds = v.reduce((a, x) => a + x.p, 0) / v.length
+      // The odds before a round do not know the map. What every other team gains on it too belongs to the map, not to this team.
+      if (what.startsWith('map:')) { const own = new Set(v.map(x => x.r.sid)), o = D.rounds.filter(r => 'map:' + r.map === what && !own.has(r.sid) && (!F.patch || r.patch === F.patch)), u = mean(o.map(r => (r.won ? 1 : 0) - r.p0), o.map(r => r.sid))
+        if (u?.c >= 6) { const usual = s === 'att' ? u.m : -u.m; q.m -= usual; odds += usual; q.se = Math.hypot(q.se, u.se); Object.assign(q, range(q.m, q.se, q.c)) } }
+      results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds }) }
     else { const base = {}, all = peers.get(key) || []; for (const x of all) { const b = base[x.r.map] ??= [0, 0]; b[0] += x.yes; b[1]++ }
       const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), usual = x => base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total, sid = x => x.r.sid
       const q = mean(v.map(x => x.yes - usual(x)), v.map(sid)), o = mean(all.map(x => x.yes - usual(x)), all.map(sid)), flagged = v.filter(x => x.yes), rate = flagged.length / v.length

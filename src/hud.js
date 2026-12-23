@@ -11,6 +11,7 @@ const pct = v => Math.round(v * 100)
 const signed = v => { const n = Math.abs(v * 100).toFixed(0); return (+n ? v < 0 ? '−' : '+' : '') + n }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
 const WHAT = { duel: 'duel', utility: 'ability', assist: 'assist', trade: 'traded by', objective: 'objective', damage: 'damage', death: 'death' }
+const settled = e => (e.kind === 'explode' || e.kind === 'defuse') && Math.abs(e.d) < .005 // the clock had already decided the round
 const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bombExploded: 'by detonation', timeExpired: 'on time' }
 
 export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, seek, follow }) {
@@ -100,7 +101,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     }
     const e = beats[i], team = e.actor ? R.players[e.actor].team : R.att, d = e.d * (team === R.att ? 1 : -1)
     const b = el('div', 'beat'); b.style.setProperty('--c', HEX[team])
-    const big = el('span', 'big', signed(d)); big.append(el('small', '', 'win chance'))
+    const big = settled(e) ? el('span', 'big') : el('span', 'big', signed(d)); big.append(el('small', '', settled(e) ? 'already decided' : 'win chance'))
     b.append(big, el('small', 'when', `Moment ${i + 1} of ${beats.length}`), el('h2', '', title(e)), el('p', '', why(e, i)))
     const more = el('details'); more.append(el('summary', '', 'Who earned it')); more.open = open; more.ontoggle = () => { open = more.open }
     const plus = e.credit.filter(c => c[1] !== 'death' && c[2] > 0)
@@ -191,7 +192,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       const b = at(beats.map(e => [e.t]), t)
       const done = b === beats.length - 1 && t >= Math.min(R.end - .3, Math.max(R.end - 3, beats[b]?.t ?? 0)) // the result is told when it happens, not after the last kill
       if (b !== shownBeat || done !== over) { over = done; tell(b); shownBeat = b
-        const loud = R.events.find(e => e.kind === 'explode' && e.t <= t), box = $('#spike'); box.hidden = !loud; if (loud) box.textContent = `The spike's detonation: ${signed(mine(1) > mine(0) ? loud.d : -loud.d)} for ${R.teams[us]}. It belongs to no single player.` }
+        const loud = R.events.find(e => e.kind === 'explode' && e.t <= t), box = $('#spike'); box.hidden = !loud || settled(loud); if (loud) box.textContent = `The spike's detonation: ${signed(mine(1) > mine(0) ? loud.d : -loud.d)} for ${R.teams[us]}. It belongs to no single player.` }
       // table, best first
       const list = [...rows.keys()].map(id => { const G = gains.get(id), j = at(G, t); return [id, j < 0 ? 0 : G[j][1]] }).sort((a, z) => z[1] - a[1])
       list.forEach(([id, x], rank) => { const o = rows.get(id), s = signed(x)
@@ -213,7 +214,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       for (; n < calls.length; n++) calls[n].style.display = 'none'
       { const e = beats[b], d = pops[0], a = e ? t - e.t : -1, spot = e && (e.bpos || e.apos), at2 = a >= 0 && a <= 2 && spot ? place(spot[0], spot[1] + 2.9, spot[2], camera) : null
         if (!at2) d.style.display = 'none'
-        else { const team = e.actor ? R.players[e.actor].team : R.att; if (d._e !== e) { d.style.setProperty('--c', HEX[team]); d.replaceChildren(signed(e.d * (team === R.att ? 1 : -1)), el('span', '', title(e))); d._e = e; d._w = 0 }
+        else { const team = e.actor ? R.players[e.actor].team : R.att; if (d._e !== e) { d.style.setProperty('--c', HEX[team]); d.replaceChildren(settled(e) ? '' : signed(e.d * (team === R.att ? 1 : -1)), el('span', '', title(e))); d._e = e; d._w = 0 }
           if (lay(d, ...at2, busy, 140)) d.style.opacity = Math.min(1, (2 - a) * 2) } }
       now = Math.min(t, T); const sec = Math.round(now); if (sec !== told) { told = sec; slider.setAttribute('aria-valuenow', sec); slider.setAttribute('aria-valuetext', `${sec} seconds, ${R.teams[us]} ${P}%`) }
       if (!still) return

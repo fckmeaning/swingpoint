@@ -193,12 +193,15 @@ def read(r, f=None):
     return (T, M["models"][fold(r["series"])].predict_proba(np.array([look(f, t, M["marks"]) for t in T], "f4"))) if len(T) else None
 
 
-def scan(r, state_at):
-    """Tactics as yes or no with the moment they were chosen, in the same form as the other decisions."""
-    M = model().get(r["map"])
-    if not M:
-        return [], {}
-    f, out, S = facts(r), [], M["sites"]
+def shape(B, S):
+    """How a side is spread: how many stand nearest to each plant area, within 24 m of it. The rest are in between."""
+    d = np.linalg.norm(B[:, None] - S[None], axis=-1)
+    return np.bincount(d.argmin(1)[d.min(1) <= 24], minlength=len(S)).tolist()
+
+
+def ground(r, f, S, state_at):
+    """What follows from positions and the plant areas S alone. The learned reader is not needed here."""
+    out, info = [], {}
     P, stop = f["path"], min(f["plant"] or f["end"], f["end"])
     place = lambda X: [round(float(v), 2) for v in np.nanmean(X, 0)] if not np.isnan(X).all() else None
     add = lambda s, name, yes, t, at: out.append((s, name, bool(yes), state_at(t), round(float(t), 2), at, None))
@@ -229,7 +232,28 @@ def scan(r, state_at):
                 ang = [np.arctan2(v[1], v[0]) for v in g]
                 two = any(abs((a - b + np.pi) % (2 * np.pi) - np.pi) > np.pi / 3 for a in ang for b in ang)
             add("att", "split_hit", two, t, [round(float(v), 2) for v in S[first]])
-    info, q = {}, read(r, f)
+    B = f["B"][15]
+    if B is not None and not np.isnan(B).any():
+        d = np.linalg.norm(B[:, None] - S[None], axis=-1)
+        bare = int(d.min(0).argmax())
+        add("def", "empty_site_15", d.min(0).max() > 30, 15, [round(float(v), 2) for v in S[bare]])
+    B = f["B"][20]
+    if B is not None and not np.isnan(B).any():
+        info["setup"] = shape(B, S)
+    return out, info
+
+
+def scan(r, state_at):
+    """Tactics as yes or no with the moment they were chosen, in the same form as the other decisions."""
+    M = model().get(r["map"])
+    if not M:
+        return [], {}
+    f, S = facts(r), M["sites"]
+    (out, info), P = ground(r, f, S, state_at), f["path"]
+    stop = min(f["plant"] or f["end"], f["end"])
+    place = lambda X: [round(float(v), 2) for v in np.nanmean(X, 0)] if not np.isnan(X).all() else None
+    add = lambda s, name, yes, t, at: out.append((s, name, bool(yes), state_at(t), round(float(t), 2), at, None))
+    q = read(r, f)
     if q:
         T, p = q
         i = int(np.searchsorted(T, 20))
@@ -239,12 +263,7 @@ def scan(r, state_at):
             site = int(((S - f["spot"]) ** 2).sum(1).argmin())
             clear = p[:, site] >= SURE
             k = len(T) - int(np.argmin(clear[::-1])) if not clear.all() else 0
-            info = {"site": site, "known": int(T[k]) if k < len(T) else None, "plant": round(f["plant"], 1)}
-    B = f["B"][15]
-    if B is not None and not np.isnan(B).any():
-        d = np.linalg.norm(B[:, None] - S[None], axis=-1)
-        bare = int(d.min(0).argmax())
-        add("def", "empty_site_15", d.min(0).max() > 30, 15, [round(float(v), 2) for v in S[bare]])
+            info |= {"site": site, "known": int(T[k]) if k < len(T) else None, "plant": round(f["plant"], 1)}
     A = f["A"][20]
     if A is not None and not np.isnan(A).any():
         info["open"] = int(((M["openings"] - occupancy(A[None], M["marks"])) ** 2).sum(1).argmin())

@@ -94,6 +94,18 @@ def rows_of(sid, elo, rounds, odds, observe=decisions.everything):
     return out
 
 
+def signed(rounds):
+    """Name and last team of every player. A round played for an earlier team keeps that team in `was`."""
+    names = {}
+    for r in rounds:
+        names.update(r["names"])
+    for r in rounds:
+        was = {p: team for p, (_, team) in r.pop("names").items() if team != names[p][1]}
+        if was:
+            r["was"] = was
+    return names
+
+
 def build():
     order, elo = winprob.elo_before()
     ev = decisions.events()
@@ -107,13 +119,12 @@ def build():
     profiles.write_operators(OUT.parent,ops)
     profiles.write(OUT.parent,uses)
     games = ingest.valid_games()
-    names, teams = {}, {}
+    teams = {}
     for r in rounds:
         g = games[r["game"]]
         teams[g["team1_id"]], teams[g["team2_id"]] = g["team1_name"], g["team2_name"]
         r["date"], r["patch"] = g["started_at"][:10], g["patch"]
-        for p, v in r.pop("names").items():
-            names[p] = v
+    names = signed(rounds)
     out = {"rounds": rounds, "teams": teams, "players": names, "what": {k: v for k, v in decisions.WHAT.items()}, "price": json.loads(decisions.REPORT.read_text(encoding="utf-8"))}
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     print("series", len(top), "rounds", len(rounds), "teams", len(teams), "MB", round(OUT.stat().st_size / 1e6, 1))
@@ -180,7 +191,7 @@ def habit_error(se, yes, n, peers, baseline):
 def headline(D, destination=None, *, home=None):
     """Match coach.js's unfiltered family of situations, maps and habits."""
     from collections import defaultdict
-    from math import erfc, sqrt
+    from scipy.stats import t as student
     groups, totals = defaultdict(list), defaultdict(lambda: np.zeros(2))
     for r in D["rounds"]:
         rows = r["rows"] + [[side, "map:"+r["map"], None, p] for side,p in
@@ -196,12 +207,13 @@ def headline(D, destination=None, *, home=None):
     for (team,what,side), rows in groups.items():
         if rows[0][2] is not None:
             by_key[what,side][team] = rows
-    tests = defaultdict(list)
+    tests = []
     for (team,what,side), rows in groups.items():
         if home is not None and team != home:
             continue
         sid, maps, flag, odds, won = map(np.asarray,zip(*rows))
-        c = len(set(sid))
+        own = set(sid)
+        c = len(own)
         if len(rows)<25 or c<6:
             continue
         habit = flag[0] is not None
@@ -220,16 +232,22 @@ def headline(D, destination=None, *, home=None):
                     for match,arena,hit,*_ in items:
                         peers[match,arena] += (hit,1)
             se = habit_error(se,won.sum(),len(rows),peers,baseline)
+        elif what.startswith("map:"):
+            # What every other team gains on this map and side belongs to the map, or to the odds, and not to this team.
+            others = [x for other in D["teams"] if other!=team for x in groups.get((other,what,side),()) if x[0] not in own]
+            if len({x[0] for x in others})>=6:
+                ids,_,_,q,w = map(np.asarray,zip(*others))
+                usual,wide = mean(w-q,ids)
+                m,se,odds = m-usual,np.hypot(se,wide),odds+usual
         half = (1.96+2.4/(c-2))*se
-        p = erfc(abs(m)*1.96/(half*sqrt(2))) if half else 1.
+        p = 2*student.sf(abs(m)/se,c-1) if se>0 else 1.
         result = dict(home=team,team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
                       won=float(won.mean()),odds=float(odds.mean()),gain=float(m),half=float(half))
-        tests[team].append((p,habit,result))
-    eligible = []
-    for family in tests.values():
-        family.sort(key=lambda x:x[0])
-        limit = max((i for i,(p,_,_) in enumerate(family,1) if p<=.1*i/len(family)),default=0)
-        eligible.extend((p,x) for p,habit,x in family[:limit] if not habit)
+        tests.append((p,habit,result))
+    # One family: the opening may name any team, so it answers for every test that could have been shown.
+    tests.sort(key=lambda x:x[0])
+    limit = max((i for i,(p,_,_) in enumerate(tests,1) if p<=.1*i/len(tests)),default=0)
+    eligible = [(p,x) for p,habit,x in tests[:limit] if not habit]
     dest = destination or OUT.parent / "headline.json"
     if not eligible:
         dest.unlink(missing_ok=True)

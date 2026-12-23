@@ -1,1 +1,1 @@
-{"matches":54,"rounds":1179,"model":"Demo rule at round start","accuracy":{"value":0.5793044953350297,"low":0.548995626150589,"high":0.6096133645194705},"brier":{"value":0.2411222357930449,"low":0.23634744649248052,"high":0.24589702509360928},"demo":true}
+{"matches":54,"rounds":1144,"model":"Demo rule at round start","accuracy":{"value":0.6363636363636364,"low":0.6124885721453182,"high":0.6602387005819546},"brier":{"value":0.22254872377622378,"low":0.21486878006346988,"high":0.2302286674889777},"demo":true}

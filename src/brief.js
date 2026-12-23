@@ -109,19 +109,32 @@ function positions(s) {
   const p = plan(`Where they use abilities and the Operator on ${side(s)}`), ul = el('ul'), mark = (at, c, n) => { const e = put(el('s', c, n), ...at); e.style.width = 1000 / M().size[0] + '%'; e.style.height = 1000 / M().size[1] + '%'; p.append(e) }
   const casts = (utility?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s).sort((a, b) => b.rounds - a.rounds), cells = new Map()
   for (const g of casts) { const k = [g.agent, g.ability, g.origin].join(); cells.has(k) ? cells.get(k).push(g) : cells.set(k, [g]) }
-  const spots = new Map(), when = gs => gs.map(x => `at ${x.start} to ${x.start + 10} s in ${x.rounds} rounds`).sort().join(' and ')
-  for (const gs of [...cells.values()].slice(0, 3)) { const k = String(gs[0].origin); if (!spots.has(k)) spots.set(k, { at: gs[0].origin, say: [] }); spots.get(k).say.push(`${nice(gs[0].agent)}, ${nice(gs[0].ability).toLowerCase()}, ${when(gs)}`) }
-  let i = 0; for (const { at, say } of spots.values()) { const n = 'abc'[i++]; mark(at, 'cast', n); ul.append(add(el('li'), el('b', '', n), 'From here: ' + say.join('; '))) }
+  // One line per ability, with the same letter on every spot. Different abilities from one spot share a line.
+  const lines = [], when = gs => gs.map(x => `at ${x.start} to ${x.start + 10} s in ${x.rounds} rounds`).sort().join(' and ')
+  for (const gs of [...cells.values()].slice(0, 3)) {
+    const g = gs[0], what = `${nice(g.agent)}, ${nice(g.ability).toLowerCase()}`, line = lines.find(l => l.spots.some(o => String(o) === String(g.origin)) || l.what === what)
+    if (!line) lines.push({ what, spots: [g.origin], say: [`${what}, ${when(gs)}`] })
+    else { line.say.push(line.what === what ? when(gs) : `${what}, ${when(gs)}`); if (!line.spots.some(o => String(o) === String(g.origin))) line.spots.push(g.origin) }
+  }
+  lines.forEach(({ spots, say }, i) => { const n = 'abc'[i]; for (const at of spots) mark(at, 'cast', n); ul.append(add(el('li'), el('b', '', n), (spots.length > 1 ? 'From these spots: ' : 'From here: ') + say.join('; '))) })
   const holders = (operator?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s && g.score === 'all' && g.player && g.rates.equipped?.yes >= 5).sort((a, b) => b.rates.equipped.yes - a.rates.equipped.yes).slice(0, 2)
   for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f && f.high - f.low <= .3 ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : f ? '. Too few fights to rate' : ''}. `); if (g === holders[0]) li.append(add(el('span', 'drill'), el('b', '', 'Practise: '), OPERATOR[s])); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
   if (!ul.children.length) ul.append(el('li', 'aside', utility && operator ? 'No repeated ability spot or Operator holder with enough rounds.' : 'Ability and Operator profiles are not built yet.'))
   return add(el('div', 'where'), p, ul)
 }
 
+// Their most common spread over the plant areas at 20 seconds, next to how often other teams use it here.
+function setup(G) {
+  const count = R => { const n = {}; for (const r of R) if (r.seen.setup) n[r.seen.setup] = (n[r.seen.setup] || 0) + 1; return [n, Object.values(n).reduce((a, b) => a + b, 0)] }
+  const [mine, n] = count(G.rounds.filter(x => x.s === 'def').map(x => x.r)), [others, m] = count(D.rounds.filter(r => r.map === F.map && r.def !== F.team)); if (n < 10) return []
+  const [key, most] = Object.entries(mine).sort((a, b) => b[1] - a[1])[0], at = key.split(',').map(Number), rest = 5 - at.reduce((a, b) => a + b, 0)
+  return [`At 20 s, usually ${at.map((k, i) => `${k} at area ${i + 1}`).join(', ')}${rest ? `, ${rest} between` : ''} (${pct(most / n)} of ${n} rounds${m ? `, other teams ${pct((others[key] || 0) / m)}` : ''}).`]
+}
 // How they defend this map, from what the season counts: where first contact comes, and how they spread.
 function hold(G) {
   const habit = k => G.habits.find(x => x.key === k + '|def' && x.n >= 10), all = G.rounds.filter(x => x.s === 'def').flatMap(x => x.r.rows.filter(q => q[0] === 'def' && q[1] === 'dry_defence').map(q => ({ at: q[5], t: q[4] }))), place = spot(all), say = place ? [`First contact is mostly ${place}.`] : []
-  for (const [k, what] of [['stack_25', 'Three or more defend together at 25 s'], ['empty_site_15', 'A plant area is empty at 15 s']]) { const x = habit(k); if (x && !(Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995))) say.push(`${what} in ${pct(x.rate)} of ${x.n} rounds, other teams ${pct(x.peers)}.`) }
+  say.unshift(...setup(G))
+  for (const [k, what] of [['empty_site_15', 'A plant area is empty at 15 s']]) { const x = habit(k); if (x && !(Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995))) say.push(`${what} in ${pct(x.rate)} of ${x.n} rounds, other teams ${pct(x.peers)}.`) }
   return say.length ? el('p', 'hold', say.join(' ')) : ''
 }
 
@@ -142,7 +155,7 @@ function draw() {
   try { area.value = localStorage.getItem(key) ?? ''; localStorage.setItem(key, area.value) } catch { area.placeholder = 'Write your calls here and print the page. This browser does not let the page keep them.' }
   const paper = el('div', 'paper'), copy = () => { // printed on ruled lines, closer together when the plan is long
     const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
-    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(245 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
+    paper.style.setProperty('--row', Math.max(14, Math.min(23, Math.floor(218 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length

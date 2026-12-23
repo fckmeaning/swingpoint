@@ -28,7 +28,7 @@ export function drawUtility(box, file, C) {
       return { id: key(g), on: key(g) === sel, mute: low <= 0 && high >= 0, go: () => { sel = sel === key(g) ? '' : key(g); again() }, cells: [c, when(g), pct(g.won), pct(g.odds), signed(m, 1), C.interval(m, 0, .4, false, low, high)] } })))
     if (here.length > 10) { const b = el('button', 'more', all ? 'Show the 10 most used' : `Show all ${here.length}`); b.type = 'button'; b.onclick = () => { all = !all; again() }; right.append(b) }
     if (picked) { const links = el('div', 'found'); right.append(links)
-      showRounds(links, C, s, inThreeD(C, s).filter(r => Object.entries(r.agents).some(([p, a]) => a === picked.agent && D.players[p][1] === F.team)), R => { const e = R.events.find(e => e.kind === 'ability' && e.cast && e.ability === picked.ability && R.players[e.actor]?.team === F.team && R.players[e.actor].agent === picked.agent && e.t >= picked.start && e.t < picked.start + 10 && inCell(M, e.cast, picked.origin)); return e && { t: e.t, text: `cast at ${Math.floor(e.t)} s` } }, `with this cast: ${what(picked)}, ${when(picked)}`)
+      showRounds(links, C, s, inThreeD(C, s).filter(r => Object.entries(r.agents).some(([p, a]) => a === picked.agent && teamOf(D, r, p) === F.team)), R => { const e = R.events.find(e => e.kind === 'ability' && e.cast && e.ability === picked.ability && R.players[e.actor]?.team === F.team && R.players[e.actor].agent === picked.agent && e.t >= picked.start && e.t < picked.start + 10 && inCell(M, e.cast, picked.origin)); return e && { t: e.t, text: `cast at ${Math.floor(e.t)} s` } }, `with this cast: ${what(picked)}, ${when(picked)}`)
     } else right.append(el('p', 'sub hint', 'Choose a cast to open its rounds in 3D.'))
     S.append(right); return S
   })])
