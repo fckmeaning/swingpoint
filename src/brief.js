@@ -6,7 +6,7 @@ import './demo.css'
 import { drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
 import { findings, gather } from './stats.js'
-import { $, el, json, nice, pct, side, signed } from './util.js'
+import { $, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
 
 const sheet = $('#sheet'), [D, open, utility, operator] = await Promise.all([json('/data/coach.json'), json('/data/rounds/index.json', []), json('/data/utility.json'), json('/data/operator.json')])
 if (!D) {
@@ -18,7 +18,6 @@ const have = new Set(open), played = {}
 for (const r of D.rounds) { r.id = r.game.slice(0, 8) + '_' + r.n; for (const t of [r.att, r.def]) played[t] = (played[t] || 0) + 1 }
 const team = t => D.teams[t] ?? 'Unknown', US = homeTeam(Object.keys(D.teams), D.home) ?? Object.keys(played).sort((a, b) => played[b] - played[a])[0]
 const teams = Object.keys(D.teams).filter(t => t !== US && played[t] >= (DEMO ? 1 : 150)).sort((a, b) => team(a) < team(b) ? -1 : 1)
-const day = (d, year) => new Date(d + 'T00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year && { year: 'numeric' }), timeZone: 'UTC' })
 const add = (parent, ...kids) => { parent.append(...kids.filter(Boolean)); return parent }
 const link = (text, href) => Object.assign(el('a', '', text), { href })
 
@@ -90,7 +89,7 @@ function opening() {
   for (const o of list) {
     const p = plan('Where five attackers stand at 20 seconds'), went = M().sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), most = went.indexOf(Math.max(...went)), show = o.v.find(x => have.has(x.r.id))
     for (const [x, y] of o.shape) p.append(put(el('i'), x, y))
-    const t = el('p'); t.append(el('b', '', pct(o.v.length / v.length)), ` of ${v.length} attack rounds, others ${pct(peers.filter(r => r.seen.open === o.i).length / (peers.length || 1))}. `, went[most] ? `Planted area ${most + 1} in ${went[most]} of ${o.v.length}. ` : 'No plants from it. ')
+    const t = el('p'); t.append(el('b', '', pct(o.v.length / v.length)), ` of ${v.length} attack rounds, other teams ${pct(peers.filter(r => r.seen.open === o.i).length / (peers.length || 1))}. `, went[most] ? `Planted area ${most + 1} in ${went[most]} of ${o.v.length}. ` : 'No plants from it. ')
     if (show) t.append(watch({ ...show, t: 20 }, 'Watch one'))
     box.append(add(el('figure'), p, add(el('figcaption'), t)))
   }
@@ -115,17 +114,20 @@ function draw() {
   const G = gather(D, F), n = G.rounds.length, dates = G.rounds.map(x => x.r.date).sort(), won = G.rounds.filter(x => x.won).length, title = `${team(F.team)} on ${nice(F.map)}`
   document.title = `${title}: scouting brief`
   const top = el('div', 'top'), by = s => { const v = G.rounds.filter(x => x.s === s); return v.length ? `${pct(v.filter(x => x.won).length / v.length)} of ${side(s)} rounds` : null }
+  $('#said').textContent = `Brief ready: ${title}`
   top.append(el('h1', '', title), el('p', '', `Brief for ${team(US)}. ${n} rounds in ${new Set(G.rounds.map(x => x.r.sid)).size} matches, ${day(dates[0])} to ${day(dates.at(-1), true)}. They won ${pct(won / n)}: ${[by('att'), by('def')].filter(Boolean).join(', ')}.`))
   const [box, list, tried] = points(F)
   const pos = el('section', 'spots'), a = el('div'), d = el('div')
   if (M()) { add(a, el('h2', '', 'Their attack'), el('h4', '', 'Usual openings at 20 s'), opening(), el('h4', '', 'Abilities and Operator'), positions('att')); add(d, el('h2', '', 'Their defence'), el('h4', '', 'Abilities and Operator'), positions('def')) }
   const plan = el('div', 'ours'), key = `swingpoint.plan${DEMO ? '.demo' : ''}.${US}.${F.team}.${F.map}`, area = el('textarea'); area.id = 'plan'; area.rows = 5; area.placeholder = 'Write your calls here. They stay on this computer and print with the page.'
   try { area.value = localStorage.getItem(key) ?? '' } catch { /* private window */ }
-  const paper = el('div', 'paper'), copy = () => { paper.textContent = area.value }; copy(); area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
+  const paper = el('div', 'paper'), copy = () => { // printed on ruled lines, closer together when the plan is long
+    const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
+    paper.style.setProperty('--row', Math.max(15, Math.min(23, Math.floor(300 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))
-else { draw(); addEventListener('hashchange', () => { draw(); scrollTo(0, 0) }) }
+else { draw(); keepPlace(); addEventListener('hashchange', () => { draw(); scrollTo(0, 0) }) }
 window.__brief = { D, F }

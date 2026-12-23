@@ -5,9 +5,11 @@ import { inCell, inThreeD, nothing, plan, scopeNote, showRounds, swap } from './
 const key = g => [g.side, g.agent, g.ability, g.origin, g.start].join('|'), when = g => `${g.start} to ${g.start + 10} s`, what = g => `${nice(g.agent)}, ${nice(g.ability)}`
 let sel = '', spot = '', all = false, was = ''
 
+export const chosen = () => sel, choose = k => { sel = k } // kept in the page's address
+
 export function drawUtility(box, file, C) {
-  const { F, D } = C, map = C.shown(), M = D.maps[map], now = [F.team, map, F.side, F.agent].join('|'); if (now !== was) { sel = spot = ''; all = false; was = now }
-  const again = () => drawUtility(box, file, C)
+  const { F, D } = C, map = C.shown(), M = D.maps[map], now = [F.team, map, F.side, F.agent].join('|'); if (now !== was) { if (was) sel = spot = ''; all = false; was = now }
+  const again = () => { drawUtility(box, file, C); C.save() }
   if (!file) return box.replaceChildren(el('p', 'empty', file === undefined ? 'Loading repeated utility.' : 'Repeated utility has not been built yet. Run the season build again to add it. The rest of this page does not need it.'))
   const mine = file.groups.filter(g => g.team === F.team && g.map === map && (!F.side || g.side === F.side)), G = mine.filter(g => !F.agent || g.agent === F.agent)
   const top = [...scopeNote(F, { foe: 'opponent', player: 'player', weapon: 'weapon', patch: 'patch' })], who = F.agent ? ` by ${nice(F.agent)}` : ''

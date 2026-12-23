@@ -4,7 +4,7 @@ import './coach.css'
 import './demo.css'
 import { DEMO, homeTeam } from './home.js'
 import { tabs } from './tabs.js'
-import { $, clock, el, json, nice, pct, signed, svg } from './util.js'
+import { $, clock, day, el, json, keepFocus, keepPlace, nice, pct, signed, svg } from './util.js'
 import { NAME } from './words.js'
 
 const matches = () => json('/data/matches/index.json', [])
@@ -15,7 +15,7 @@ if (id && /^[\w-]{1,40}$/.test(id)) review(id); else begin()
 async function begin() {
   $('#start').hidden = false; $('#new').setAttribute('aria-current', 'page')
   const list = await matches()
-  $('#old').replaceChildren(...list.length ? list.slice().reverse().map(m => { const a = el('a', 'old', m.teams.join(' vs ')); a.href = `?id=${m.id}`; a.append(el('span', '', `${m.date}, ${m.maps.map(nice).join(', ')}, ${m.rounds} rounds`)); return a }) : [el('p', 'empty', 'None yet. The first one you add appears here.')])
+  $('#old').replaceChildren(...list.length ? list.slice().reverse().map(m => { const a = el('a', 'old', m.teams.join(' vs ')); a.href = `?id=${m.id}`; a.append(el('span', '', `${day(m.date, true)}, ${m.maps.map(nice).join(', ')}, ${m.rounds} rounds`)); return a }) : [el('p', 'empty', 'None yet. The first one you add appears here.')])
   const drop = $('#drop'), input = $('#file')
   if (DEMO) { drop.hidden = $('#start .sub').hidden = true; return } // a hosted demo has no analysis service
   let busy = false
@@ -46,10 +46,10 @@ const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bo
 async function review(id) {
   const M = await fetch(`/data/matches/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
   if (!M) { $('#scope').textContent = DEMO ? 'This match is not in the demo. Choose one below.' : 'This match is not here. Add its file below.'; return begin() }
-  const open = tabs($('#evidence')); $('#report').hidden = false
+  const open = tabs($('#evidence')), asked = new URLSearchParams(location.search); $('#report').hidden = false; $('#new').setAttribute('aria-current', 'page')
   const T = Object.keys(M.teams), P = M.players, by = new Map(M.rounds.map(r => [r.id, r])), who = p => P[p]?.[0] ?? 'Unknown'
   const wins = t => M.games.filter(g => g.score[t] > g.score[T.find(x => x !== t)]).length
-  let us = homeTeam(T, M.home) ?? T[0], pick = null
+  let us = T.includes(asked.get('team')) ? asked.get('team') : homeTeam(T, M.home) ?? T[0], pick = by.get(asked.get('round')) ?? null
   const them = () => T.find(t => t !== us), color = t => t === us ? 'var(--us)' : 'var(--lo)', mapNo = r => M.games.find(g => g.id === r.game)
   const of = (r, p) => us === r.att ? p : 1 - p
 
@@ -77,28 +77,32 @@ async function review(id) {
   const line = e => ({ kill: () => `${who(e.who)} kills ${who(e.on)}${e.with ? ` with the ${nice(e.with)}` : ''}`, plant: () => `${who(e.who)} plants the spike`, defuse: () => `${who(e.who)} defuses`, explode: () => 'The spike explodes' })[e.kind]()
   function moment(r, t, big, head, sub) {
     const m = el('div', 'm'), p = el('p', '', head), go = el('div', 'go'), v = el('button', '', 'Video'); p.append(el('span', '', sub)); v.type = 'button'; v.onclick = () => show(r, t)
-    if (r.open) { const a = el('a', '', '3D'); a.href = `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&match=${id}`; go.append(a) } go.append(v); m.append(el('b', 'n', big), p, go); return m
+    if (r.open) { const a = el('a', '', '3D'); a.href = `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&match=${id}&team=${us}`; go.append(a) } go.append(v); m.append(el('b', 'n', big), p, go); return m
   }
   const place = r => `${nice(r.map)}, round ${r.n}`, none = x => [el('p', 'empty', x)]
 
   function round(r) {
-    pick = r; $('#which').value = r.id; document.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === r.id))
+    pick = r; history.replaceState(null, '', `?${new URLSearchParams({ id, team: us, round: r.id })}`); $('#which').value = r.id; document.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === r.id))
     $('#hr').textContent = `${place(r)}: ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`; $('#rsub').textContent = `${M.teams[us]} ${us === r.att ? 'attack' : 'defend'}. The line is their chance to win the round.${r.seen?.site === undefined ? '' : r.seen.known ? ` From the attackers' positions, the plant area was clear by ${clock(r.seen.known)}, ${Math.round(r.seen.plant - r.seen.known)} s before the spike went down.` : ' The plant area could not be read before the plant.'}`
-    const W = 600, H = 170, L = 34, X = t => L + t / r.end * (W - L - 8), Y = p => 8 + (1 - p) * (H - 30), g = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Chance to win over the round, ending ${r.winner === us ? 'won' : 'lost'}` })
+    chart(r)
+    $('#steps').replaceChildren(...r.steps.map(e => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${clock(e.t)}, chance now ${pct(of(r, e.p))}`)))
+  }
+  // Drawn at its real width, so its words keep their size on a phone.
+  function chart(r) {
+    const W = Math.max(240, $('#curve').clientWidth || 600), H = 170, L = 34, X = t => L + t / r.end * (W - L - 8), Y = p => 8 + (1 - p) * (H - 30), g = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Chance to win over the round, ending ${r.winner === us ? 'won' : 'lost'}` })
     g.setAttribute('preserveAspectRatio', 'xMidYMid meet')
     for (const p of [0, .5, 1]) g.append(svg('line', { x1: L, x2: W - 8, y1: Y(p), y2: Y(p), stroke: '#ffffff22' }), svg('text', { x: L - 6, y: Y(p) + 4, 'text-anchor': 'end' }, pct(p)))
     for (let t = 0; t <= r.end; t += 30) g.append(svg('text', { x: X(t), y: H - 4, 'text-anchor': 'middle' }, clock(t)))
     g.append(svg('polyline', { points: [...r.curve.map(([t, p]) => `${X(t).toFixed(1)},${Y(of(r, p)).toFixed(1)}`), `${X(r.end)},${Y(+(r.winner === us))}`].join(' '), fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linejoin': 'round' }))
     for (const e of r.steps) { const side = e.kind === 'explode' ? r.att : P[e.who]?.[1], c = svg('circle', { cx: X(e.t), cy: Y(of(r, e.p)), r: 5, fill: side ? color(side) : 'var(--dim)', stroke: 'var(--bg)', 'stroke-width': 2 }); c.append(svg('title', {}, `${clock(e.t)} ${line(e)}`)); g.append(c) }
     $('#curve').replaceChildren(g)
-    $('#steps').replaceChildren(...r.steps.map(e => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${clock(e.t)}, chance now ${pct(of(r, e.p))}`)))
   }
 
   function draw() {
     $('#title').textContent = `${M.teams[us]} ${wins(us)}\u2060–\u2060${wins(them())} ${M.teams[them()]}`; document.title = `${M.teams[us]} vs ${M.teams[them()]}: match review`
-    $('#scope').textContent = `${M.date}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
+    $('#scope').textContent = `${day(M.date, true)}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
     $('#model').textContent = M.known ? '' : 'At least one team is new to the model, so both start the match as equals.'
-    $('#teams').replaceChildren(...T.map(t => { const b = el('button', '', M.teams[t]); b.type = 'button'; b.setAttribute('aria-pressed', t === us); b.onclick = () => { us = t; draw() }; return b }))
+    keepFocus($('#teams'), () => $('#teams').replaceChildren(...T.map(t => { const b = el('button', '', M.teams[t]); b.type = 'button'; b.setAttribute('aria-pressed', t === us); b.onclick = () => { us = t; draw() }; return b })))
     $('#strip').replaceChildren(...M.games.map(g => { const d = el('div', 'map'), c = el('div', 'cols'), n = el('div', 'nums'), R = M.rounds.filter(r => r.game === g.id); d.style.width = `${R.length * 19}px`
       for (const r of R) { const b = el('button'), i = el('i'); b.type = 'button'; b.dataset.id = r.id; b.title = `Round ${r.n}: ${M.teams[r.winner]}, lowest chance ${pct(r.low[0])}`; b.setAttribute('aria-label', b.title); i.style.setProperty('--c', color(r.winner)); i.style.height = Math.max(6, (1 - r.low[0]) * 100) + '%'; b.append(i); b.onclick = () => round(r); c.append(b); n.append(el('span', '', r.n % 3 === 1 ? r.n : '')) }
       d.append(el('h3', '', `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`), c, n); return d }))
@@ -130,6 +134,6 @@ async function review(id) {
       return r ? moment(r, t, String(x.yes), head, sub) : (() => { const m = el('div', 'm'), p = el('p', '', head); p.append(el('span', '', sub)); m.append(el('b', 'n', '0'), p); return m })() }))
     round(pick ?? lost[0] ?? M.rounds[0])
   }
-  draw()
+  draw(); keepPlace(); let wide = $('#curve').clientWidth; new ResizeObserver(() => { const w = $('#curve').clientWidth; if (w !== wide) { wide = w; chart(pick) } }).observe($('#curve'))
   window.__match = { M, get us() { return us }, get shift() { return shift }, show, by }
 }

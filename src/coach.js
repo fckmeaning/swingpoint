@@ -9,8 +9,8 @@ import { NAME, name } from './words.js'
 import { drill } from './advice.js'
 import { findings, gather } from './stats.js'
 import { drawOperator } from './operator.js'
-import { drawUtility } from './utility.js'
-import { $, el, json, nice, pct, side, signed as points, svg } from './util.js'
+import { choose, chosen, drawUtility } from './utility.js'
+import { $, day, el, json, keepFocus, keepPlace, nice, pct, side, signed as points, svg } from './util.js'
 
 const signed = (x, d = 1) => points(x, d)
 const D = await fetch('/data/coach.json').then(r => r.json()).catch(() => { $('#title').textContent = 'No match data yet'; $('#scope').textContent = DEMO ? 'The demo files did not load. Reload the page to try again.' : 'Build it once with the steps in the README. The data licence does not allow it to be shipped with the code.'; document.querySelector('main').hidden = true; throw new Error('No coach data') })
@@ -30,7 +30,7 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || '', all = false, tab = F.tab || ''; delete F.focus; delete F.tab
+let focus = F.focus || '', all = false, tab = F.tab || ''; choose(F.cast || ''); delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team]) F.team = US // an old or edited link
 let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
@@ -49,14 +49,14 @@ function drawFilters() {
     if (all) s.append(new Option(all, '')); for (const [v, t] of opts) s.append(new Option(t, v)); if (F[k] && !opts.some(o => o[0] === F[k])) F[k] = ''
     s.value = F[k]; s.onchange = () => { F[k] = s.value; if (k === 'team') F.player = F.foe = F.agent = ''; draw() }; l.append(s); return l })
   const more = el('details'), box = el('div'), set = made.slice(3).filter(l => l.lastChild.value).length; more.append(el('summary', '', set ? `More filters (${set})` : 'More filters'), box); box.append(...made.slice(3)); more.open = $('#filters details')?.open ?? set > 0
-  $('#filters').replaceChildren(...made.slice(0, 3), more)
+  keepFocus($('#filters'), () => $('#filters').replaceChildren(...made.slice(0, 3), more))
 }
 
 
 // ---------- findings ----------
 function card(x) {
   const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)), T = teamName(F.team); b.type = 'button'; b.dataset.key = x.key
-  big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${side(x.s)} rounds, peers ${pct(x.peers)}`))
+  big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${side(x.s)} rounds, other teams ${pct(x.peers)}`))
   const h = el('h3', '', `${name(x.what)}, ${side(x.s)}`), p = el('p'), ev = el('p', 'ev')
   if (x.kind === 'result') p.textContent = `${T} win ${pct(x.won)} where the odds say ${pct(x.odds)}. ${F.team === US ? (CHECK[x.what] ?? ['Weigh this in the veto and review the opening plan.', 'Weigh this in the veto: a side to look for.'])[x.m > 0 ? 1 : 0] : drill(x.what, x.m) ?? ''}`
   else { const more = x.m > 0 ? 'more' : 'less', e = x.price
@@ -74,7 +74,7 @@ function drawMap(G, sel) {
   shown = F.map || maps.sort((a, b) => count(b) - count(a))[0]
   const M = D.maps[shown], ours = p => D.players[p][1] === F.team
   $('#hp').textContent = shown ? `${nice(shown)}${F.map ? '' : ', the most played map here'}` : 'No map for these filters'
-  $('#layers').replaceChildren(...Object.entries(LAYERS).filter(([k]) => k !== 'focus' || sel).map(([k, [t]]) => { const b = el('button', '', k === 'focus' ? name(sel.what) : t); b.type = 'button'; b.setAttribute('aria-pressed', layer === k); b.onclick = () => { layer = k; drawMap(G, sel) }; return b }))
+  keepFocus($('#layers'), () => $('#layers').replaceChildren(...Object.entries(LAYERS).filter(([k]) => k !== 'focus' || sel).map(([k, [t]]) => { const b = el('button', '', k === 'focus' ? name(sel.what) : t); b.type = 'button'; b.setAttribute('aria-pressed', layer === k); b.onclick = () => { layer = k; drawMap(G, sel) }; return b })))
   if (!M) { $('#map').hidden = true; return } $('#map').hidden = false
   dots = []
   const add = (x, y, r, s, t, text) => dots.push({ u: .5 + (y / 1 - M.cy) / M.size[0], v: .5 - (x / 1 - M.cx) / M.size[1], r, s, t, text })
@@ -136,7 +136,7 @@ function siteShare(G, M) {
 }
 let repaint = () => {}
 new ResizeObserver(() => repaint()).observe($('#map'))
-const vs = (r, s) => `${r.date}, ${teamName(s === 'att' ? r.def : r.att)}`
+const vs = (r, s) => `${day(r.date, true)}, ${teamName(s === 'att' ? r.def : r.att)}`
 const link = (r, t) => `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&back=${encodeURIComponent(location.hash.slice(1))}`
 
 // ---------- rounds that show it ----------
@@ -146,13 +146,13 @@ function drawOpenings(G) {
   const mine = G.rounds.filter(x => x.s === 'att' && x.r.map === shown && x.r.seen.open !== undefined), all = D.rounds.filter(r => r.map === shown && r.att !== F.team && r.seen.open !== undefined)
   $('#ho').textContent = `Attack openings on ${nice(shown)}`
   G.opens = M.openings.map((shape, i) => { const v = mine.filter(x => x.r.seen.open === i); return { key: `open:${i}|att`, what: `open:${i}`, s: 'att', shape, i, habit: true, v: v.map(x => ({ ...x, p: x.r.p0, t: 20, at: null })), n: v.length, share: v.length / (mine.length || 1), peers: all.filter(r => r.seen.open === i).length / (all.length || 1) } })
-  box.replaceChildren(...G.opens.filter(o => o.n || o.peers > .05).sort((a, b) => b.n - a.n).map(o => {
+  keepFocus(box, () => box.replaceChildren(...G.opens.filter(o => o.n || o.peers > .05).sort((a, b) => b.n - a.n).map(o => {
     const b = el('button', 'f open'), pic = el('span', 'pic'), im = el('img'), sv = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }); b.type = 'button'; b.dataset.key = o.key; b.setAttribute('aria-pressed', focus === o.key); im.src = `/data/${shown}.plan.png`; im.alt = ''; pic.style.aspectRatio = `${M.size[0]}/${M.size[1]}`; pic.append(im)
     for (const [x, y] of o.shape) { const d = el('i'); d.style.left = (.5 + (y - M.cy) / M.size[0]) * 100 + '%'; d.style.top = (.5 - (x - M.cx) / M.size[1]) * 100 + '%'; pic.append(d) }
     M.sites.forEach(([x, y], i) => { const d = el('u', '', i + 1); d.style.left = (.5 + (y - M.cy) / M.size[0]) * 100 + '%'; d.style.top = (.5 - (x - M.cx) / M.size[1]) * 100 + '%'; pic.append(d) })
     const went = M.sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), won = o.v.filter(x => x.won).length, p = el('p')
     p.textContent = o.n ? `${o.n} rounds, ${won} won. Then planted ${went.map((n, i) => `area ${i + 1}: ${n}`).join(', ')}, no plant: ${o.n - went.reduce((a, b) => a + b, 0)}.` : 'Not used here.'
-    const h = el('h3', '', pct(o.share)); h.append(el('small', '', ` of attack rounds, peers ${pct(o.peers)}`)); b.append(pic, h, p); b.disabled = !o.n; b.onclick = () => pick(o.key); return b }))
+    const h = el('h3', '', pct(o.share)); h.append(el('small', '', ` of attack rounds, other teams ${pct(o.peers)}`)); b.append(pic, h, p); b.disabled = !o.n; b.onclick = () => pick(o.key); return b })))
 }
 function drawRounds(G, sel) {
   let v, title
@@ -181,7 +181,7 @@ function drawTables(G) {
   const order = Object.keys(NAME), rank = x => order.indexOf(x.what) + 1 || 99, sort = (a, b) => rank(a) - rank(b) || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0) || (a.s < b.s ? -1 : 1), label = x => F.side ? name(x.what) : `${name(x.what)}, ${side(x.s)}`
   const R = G.results.filter(x => x.n >= 10).sort(sort), flat = x => Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995), H = G.habits.filter(x => x.n >= 10 && !flat(x)).sort(sort), same = G.habits.filter(x => x.n >= 10 && flat(x)).length
   $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['95% range', 'mid']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
-  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Others'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
+  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Other teams'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
   // players: duels only, so this table is not the career rating
   const P = {}, get = p => P[p] ??= { rounds: 0, k: 0, d: 0, fk: 0, fd: 0, net: 0, op: 0, opd: 0, opr: new Set(), opw: 0, traded: 0 }
   for (const { r, won } of G.rounds) { for (const p in r.agents) if (D.players[p][1] === F.team) get(p).rounds++
@@ -204,14 +204,14 @@ function select() {
 }
 // The address holds the whole view, so a shared link and the way back from 3D return to it.
 function save() {
-  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus, tab }).filter(([, v]) => v)))
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries({ ...F, focus, tab, cast: chosen() }).filter(([, v]) => v)))
   for (const a of document.querySelectorAll('a[href^="/?round="]')) a.href = a.getAttribute('href').replace(/&back=.*/, '&back=' + encodeURIComponent(location.hash.slice(1)))
 }
 // Two season files of their own. Undefined while loading, null when they were never built.
 const extra = { utility: undefined, operator: undefined }
-const C = { D, F, have, table, interval, roundCard, teamName, shown: () => shown, goMap: m => { F.map = m; draw() } }
+const C = { D, F, have, table, interval, roundCard, teamName, shown: () => shown, goMap: m => { F.map = m; draw() }, save: () => save() }
 const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C) }
-for (const k in extra) json(`/data/${k}.json`, null).then(x => { extra[k] = Array.isArray(x?.groups) ? x : null; drawExtra() })
+const loaded = Promise.all(Object.keys(extra).map(k => json(`/data/${k}.json`, null).then(x => { extra[k] = Array.isArray(x?.groups) ? x : null; drawExtra() })))
 function draw() {
   drawFilters(); G = gather(D, F); found = findings(G)
   const w = G.rounds.filter(x => x.won).length, T = teamName(F.team), m = new Set(G.rounds.map(x => x.r.sid)).size
@@ -227,4 +227,5 @@ function draw() {
 }
 draw(); if (tab && $(`#tab-${CSS.escape(tab)}`)) openTab(tab); else if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')
 const bar = $('#evidence [role=tablist]'), kept = () => { tab = bar.querySelector('[aria-selected=true]').getAttribute('aria-controls'); save() }; bar.addEventListener('click', kept); bar.addEventListener('keydown', kept)
+loaded.then(() => { save(); keepPlace() }); addEventListener('hashchange', () => location.reload()) // a link pasted over this one
 window.__coach = { D, F, get G() { return G }, get found() { return found }, draw, pick }
