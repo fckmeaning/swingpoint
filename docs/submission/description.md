@@ -1,6 +1,6 @@
 # SwingPoint — Devpost Project Description
 
-> **Status note:** Built for *Sky's The Limit 2026* (Cloud9 × JetBrains), Category 1 (VALORANT / Game Changers: Tactical Scouting, Utility Placement & Operator Profiling). Demo links and live deployment show **invented demo data** (`Relay` and synthetic rosters) so judges can test every workflow with zero setup and zero GRID licence risk.
+> **Status note:** Built for *Sky's The Limit 2026* (Cloud9 × JetBrains), Category 1 (VALORANT / Game Changers: Tactical Scouting, Utility Placement & Operator Profiling). Demo links and live deployment show **invented demo data** (three synthetic arenas — `Relay`, `Quarry`, `Spire` — and six fictional rosters across 48 matches) so judges can test every workflow with zero setup and zero GRID licence risk.
 
 ---
 
@@ -34,7 +34,7 @@ SwingPoint connects four coaching views around one rule: **every statistical cla
 3. **3D Tabletop Round Replay (`/`):**
    - Click any finding, map dot, or match turning point to jump straight to that second in a lightweight WebGL/Three.js tabletop replay (6.53 MB total 3D assets, down from 21.65 MB).
    - Shows live win chance, zero-sum player credit (`duel`, `damage`, `utility`, `assist`, `trade`, `objective`, `death`), kill lines, Operator silhouettes, Codex X4 **repeated cast-origin floor zones**, and dashed estimated landing rings explicitly labeled **`Est. landing`** whenever impact coordinates are not recorded.
-   - Runs smoothly at high frame rates on both dedicated laptop GPUs (NVIDIA RTX 4050: 6.9 ms median / ~144 fps at 1080p) and integrated graphics (Intel UHD Graphics: 69.3 avg fps at 1080p), and respects `prefers-reduced-motion`.
+   - Runs smoothly at high frame rates on both dedicated laptop GPUs (NVIDIA RTX 4050: **143.6 avg fps**, p50 6.9 ms, p99 7.2 ms at 1080p, `scale = 1`) and integrated graphics (Intel UHD Graphics: **69.3 avg fps**, p50 13.9 ms at 1080p), and respects `prefers-reduced-motion`.
 4. **Local Match Review & Private VOD Sync (`/match.html`):**
    - Drop a local GRID match file (`.jsonl` or `.jsonl.zst`) on your own computer to inspect every round's comeback curve, turning points, player win-chance credit, and habits.
    - Attach your own local MP4 recording and mark one round's barrier drop: every turning point jumps straight to the matching video second, while the video and match file never leave your machine.

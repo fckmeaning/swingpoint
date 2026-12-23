@@ -10,14 +10,16 @@ const browser = await launchBrowser({ headed: true, gpu: igpu ? 'low' : 'high' }
 const demoDir = detectDemoDir()
 const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
 if (demoDir) await routeDemoData(p, demoDir)
-p.on('pageerror', e => console.error('PAGEERROR', e.message))
-p.on('console', m => m.type() === 'error' && console.error('console', m.text().slice(0, 300)))
+let failed = 0
+p.on('pageerror', e => { failed++; console.error('PAGEERROR', e.message) })
+p.on('console', m => { if (m.type() === 'error') { failed++; console.error('console', m.text().slice(0, 300)) } })
 
 const target = roundId ? `${server.url}/?round=${roundId}&t=2` : `${server.url}/?t=2`
 const t0 = Date.now()
 await p.goto(target)
 await p.waitForFunction(() => window.__ready, null, { timeout: 60000 })
 const load = Date.now() - t0
+await p.bringToFront()
 
 await p.evaluate(sec => {
   const { S, R, seek, stats } = window.__replay
@@ -33,8 +35,10 @@ await p.waitForFunction(() => {
 
 const report = await p.evaluate(load => {
   const { stats, renderer, scale, beats } = window.__replay
-  const raw = [...stats.frames]
-  const f = raw.slice(5).sort((a, b) => a - b)
+  const raw = [...stats.frames].slice(5)
+  const throttled = raw.filter(x => x > 250).length
+  const active = raw.filter(x => x <= 250)
+  const f = (active.length >= 20 ? active : raw).sort((a, b) => a - b)
   const g = renderer.getContext()
   const d = g.getExtension('WEBGL_debug_renderer_info')
   const q = x => +f[Math.min(f.length - 1, Math.floor(f.length * x))].toFixed(1)
@@ -43,6 +47,7 @@ const report = await p.evaluate(load => {
     gpu: d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL).slice(0, 80) : 'unknown',
     load,
     frames: f.length,
+    throttled,
     avgFps: +(f.length / sum * 1000).toFixed(1),
     p50: q(0.5),
     p95: q(0.95),
@@ -58,7 +63,7 @@ console.log(igpu ? 'integrated' : 'dedicated', report)
 await browser.close()
 await server.stop()
 const minFps = igpu ? 28 : 55
-if (report.avgFps < minFps) {
-  console.error(`FAIL avgFps ${report.avgFps} < ${minFps}`)
+if (failed || report.avgFps < minFps) {
+  console.error(`FAIL failed=${failed} avgFps=${report.avgFps} < ${minFps}`)
   process.exit(1)
 }

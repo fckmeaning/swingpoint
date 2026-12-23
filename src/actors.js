@@ -56,7 +56,8 @@ export function cast(players) {
   const seen = {}, out = {}
   for (const [id, p] of Object.entries(players)) { const k = p.team + p.role, n = seen[k] = (seen[k] ?? -1) + 1; out[id] = `${p.role.toLowerCase()}_${n % 2 ? 'female' : 'male'}` }
   // Both teams otherwise send the same five: give the second team the other build where a role appears once.
-  const first = Object.values(players)[0].team
+  const first = Object.values(players)[0]?.team
+  if (!first) return out
   for (const [id, p] of Object.entries(players)) if (p.team !== first && seen[p.team + p.role] === 0) out[id] = `${p.role.toLowerCase()}_female`
   return out
 }
@@ -81,7 +82,7 @@ export async function loadBodies(names) {
     }
     let rifle
     g.scene.traverse(o => { if (o.name === 'Rifle') rifle = o })
-    rifle.removeFromParent()
+    if (rifle) rifle.removeFromParent()
     fuse(g.scene)
     return [k, { scene: g.scene, clips, rifle }]
   }))
@@ -177,7 +178,9 @@ export class Actor {
   }
 
   sample(t) {
-    const T = this.track, i = Math.max(0, at(T, t)), a = T[i], b = T[Math.min(i + 1, T.length - 1)], span = b[0] - a[0]
+    const T = this.track
+    if (!T?.length) return 0
+    const i = Math.max(0, at(T, t)), a = T[i], b = T[Math.min(i + 1, T.length - 1)], span = b[0] - a[0]
     const f = span > 0 ? THREE.MathUtils.clamp((t - a[0]) / span, 0, 1) : 0
     this.pos.set(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f)
     this.age = Math.max(a[4] ?? 0, b[4] ?? 0, span) * 1 // seconds of silence this position sits in

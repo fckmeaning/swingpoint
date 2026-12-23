@@ -24,6 +24,16 @@ const look = () => {
   let n = 0
   tags.forEach((q, i) => tags.slice(i + 1).forEach(w => { const [x, y] = cross(q, w); if (x > 2 && y > 2) n++ }))
   if (n) out.push(n + ' names overlap')
+  const badges = [...document.querySelectorAll('[data-util-badge]')].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
+  const calls = [...document.querySelectorAll('.call, .pop')].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()).filter(r => r.width > 1 && r.height > 1)
+  let badgeHits = 0
+  badges.forEach((q, i) => {
+    if (q.left < -1 || q.top < -1 || q.right > innerWidth + 1 || q.bottom > innerHeight + 1) badgeHits++
+    for (const w of [...badges.slice(i + 1), ...tags, ...calls, ...box.map(([, r]) => r)]) {
+      const [x, y] = cross(q, w); if (x > 2 && y > 2) badgeHits++
+    }
+  })
+  if (badgeHits) out.push(badgeHits + ' utility badge overlaps')
   return out
 }
 
