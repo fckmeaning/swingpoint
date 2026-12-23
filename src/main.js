@@ -131,7 +131,7 @@ if (S.intro) {
   $('#intro h1').textContent = H ? `${NAME[H.what] ?? H.what} on ${H.side === 'att' ? 'attack' : 'defence'}: ${H.team} win ${pc(H.won)}. The odds say ${pc(H.odds)}.` : line
   $('#intro .lead').textContent = H ? `${line} See the moments that turned it, and how much each one was worth.` : 'See the moments that turned it, and how much each one was worth.'
   $('#intro .proof').textContent = H ? `${H.rounds} rounds, ${H.matches} matches. Gain over the odds: ${(100 * (H.gain - H.half)).toFixed(0)} to ${(100 * (H.gain + H.half)).toFixed(0)} rounds per 100, 95% range.` : ''
-  if (H) $('#more').href = `/coach.html#team=${H.teamId ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
+  if (H) $('#more').href = `/coach.html#team=${Object.keys(R.teams).find(t => R.teams[t] === H.team) ?? us}&focus=` + encodeURIComponent(`${H.what}|${H.side}`)
   $('#intro').hidden = false; document.body.classList.add('intro')
   S.t = S.from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
   $('#watch').onclick = () => { S.intro = false; $('#intro').hidden = true; document.body.classList.remove('intro'); S.t = Math.max(0, (kills[0]?.t ?? 4) - 5); S.jump = S.play = true; $('#play').textContent = 'Pause'; fit(); $('#next').focus({ preventScroll: true }) }
