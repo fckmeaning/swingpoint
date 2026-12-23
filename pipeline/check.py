@@ -1,5 +1,5 @@
 import pickle,sys,collections,csv,os,pathlib,statistics as st
-sys.path.insert(0,'replay/pipeline'); import ingest
+import ingest
 games=ingest.valid_games()
 for sid in sys.argv[1:]:
     R=pickle.loads((ingest.OUT/f'{sid}.v{ingest.VERSION}.pkl').read_bytes())

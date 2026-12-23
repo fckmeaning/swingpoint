@@ -386,6 +386,8 @@ def team(tid):
     bad = [r for r in rows if r[2]]
     (ingest.ROOT / "public" / "data" / "rounds" / "index.json").write_text(json.dumps(sorted(r[0] for r in rows if not r[2])), encoding="utf-8")
     print("rounds", len(rows) - len(bad), "failed", len(bad), bad[:5], "track steps", sum(r[3] for r in rows), "through walls", sum(r[4] for r in rows))
+    if bad:
+        raise RuntimeError(f"{len(bad)} replay exports failed")
     for m in jobs:
         print(m, "rounds", sum(r[1] == m for r in rows), "through walls", sum(r[4] for r in rows if r[1] == m))
 

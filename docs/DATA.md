@@ -49,3 +49,6 @@ Each group gives team, map, side, agent, ability, origin (10 m feed cell centre)
 | operator.json | demo groups purchases misses | purchases = null |
 
 Group keys are team, player (null for whole team), map, side, score (all, tied, ahead, behind before the round). rates include equipped at freeze end, firstFightWon (first kill or death involving a starting holder), died, traded within five seconds and wonAfterDeath. holds gives 10 m origin cells at the latest sample from 8 to 10 seconds. Rates include yes, n, matches, value, low and high. Minimum 10 observations across 3 matches. Missing or null means unmeasured. Inventory cannot distinguish a purchase from a carried or dropped gun. There are no verified misses in the parsed feed. A holder can switch weapons.
+
+## Local build
+Install requirements-dev.txt and run python pipeline/build.py. Without STL_DATA_DIR this builds the fictional demo. For licensed processing set STL_DATA_DIR to the existing feed root and SWING_OUTPUT_DIR to an unsynced local output folder outside the checkout. Keep both outside OneDrive. Use the same environment for intake. The 13 stages resume using .derived/build.json. Use --team to select the replay team. Keep licensed output private and separate from demo hosting.

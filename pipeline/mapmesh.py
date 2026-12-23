@@ -14,6 +14,7 @@ from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 from shapely.ops import unary_union
 from skimage.measure import find_contours
 
+import os
 import ingest
 
 OUT = ingest.ROOT / "public" / "data"
@@ -66,7 +67,7 @@ def walked_up(name, m, floor, h, ground, raised, tops):
     """A block is a box only if nobody strolls onto it. Where players keep walking up over an edge too high to jump,
     it is a rise in the ground (soft); if most of them stay low there, it is not in the way at all (flat). Cached."""
     f = ingest.ROOT / ".derived" / f"{name}.rise.npy"
-    if not f.exists():
+    if os.getenv("SWING_REBUILD") or not f.exists():
         import mapbuild
         lab, n = nd.label(raised)
         ups = np.zeros(n + 1)
@@ -120,7 +121,7 @@ def lid_height(T, x, z):
 def cast_points(name):
     """Where abilities were cast, with the caster's real height: the only heights the data gives. Cached."""
     f = ingest.ROOT / ".derived" / f"{name}.casts.npy"
-    if not f.exists():
+    if os.getenv("SWING_REBUILD") or not f.exists():
         import pickle
         out = []
         for sid in sorted({g["series_id"] for g in ingest.valid_games().values() if g["map"] == name}):

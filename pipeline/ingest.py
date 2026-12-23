@@ -16,7 +16,7 @@ from pathlib import Path
 import orjson
 import zstandard
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.getenv("SWING_OUTPUT_DIR",Path(__file__).resolve().parents[1])).resolve()
 DATA = Path(os.environ.get("STL_DATA_DIR", ROOT.parent / "grid-data" / "stl-hackathon-2026-grid-starter"))
 OUT = ROOT / ".derived" / "series"
 VERSION = 3
@@ -214,7 +214,7 @@ def assists(e, killer):
 
 def work(sid):
     target = OUT / f"{sid}.v{VERSION}.pkl"
-    if not target.exists():
+    if os.getenv("SWING_REBUILD") or not target.exists():
         rows = parse(sid, valid_games())
         tmp = target.with_suffix(".tmp")
         tmp.write_bytes(pickle.dumps(rows, protocol=5))
@@ -239,3 +239,5 @@ if __name__ == "__main__":
             if (done + failed) % 100 == 0:
                 print(done + failed, "/", len(ids), flush=True)
     print("done", done, "failed", failed)
+    if failed:
+        sys.exit(1)
