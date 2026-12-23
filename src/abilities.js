@@ -22,10 +22,10 @@ const ground = (body, extra = {}) => new THREE.ShaderMaterial({
 
 export function makeAbilities(scene, R, HEX) {
   const casts = R.events.filter(e => e.kind === 'ability' && e.cast).map(e => {
-    const path = e.path?.map(p => new THREE.Vector3(...p)), f = FAMILY[e.family] ?? FAMILY.control
+    const path = e.path?.length ? e.path.map(p => new THREE.Vector3(...p)) : null, f = FAMILY[e.family] ?? FAMILY.control
     const length = path ? path.reduce((s, p, i) => i ? s + p.distanceTo(path[i - 1]) : 0, 0) : 0
     const fly = path ? Math.min(1.9, Math.max(.18, length / (SPEED[e.family] ?? 18))) : .25
-    return { e, f, path, length, fly, team: R.players[e.actor].team, end: e.t + fly + f.life, from: new THREE.Vector3(...e.cast), to: e.to ? new THREE.Vector3(...e.to) : null }
+    return { e, f, path, length, fly, team: R.players[e.actor]?.team ?? R.att, end: e.t + fly + f.life, from: new THREE.Vector3(...e.cast), to: e.to ? new THREE.Vector3(...e.to) : null }
   })
   const add = o => { o.visible = false; o.frustumCulled = false; scene.add(o); return o }
   const pool = (n, make) => Array.from({ length: n }, () => add(make()))
@@ -51,7 +51,8 @@ export function makeAbilities(scene, R, HEX) {
   const waves = pool(2, () => new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), basic({ side: THREE.DoubleSide, opacity: .5 })))
 
   const along = (c, u, out) => { // position after the fraction u of the flight
-    if (!c.path) return out.copy(c.from)
+    if (!c.path?.length) return out.copy(c.from)
+    if (c.path.length === 1) return out.copy(c.path[0])
     const x = THREE.MathUtils.clamp(u, 0, 1) * (c.path.length - 1), i = Math.min(c.path.length - 2, Math.floor(x))
     return i < 0 ? out.copy(c.path[0]) : out.lerpVectors(c.path[i], c.path[i + 1], x - i)
   }

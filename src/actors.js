@@ -30,7 +30,15 @@ function fuse(scene) {
     s.skeleton.boneInverses.forEach((m, i) => { if (map[i] < 0 || m.elements.some((v, k) => Math.abs(v - first.skeleton.boneInverses[map[i]].elements[k]) > 1e-3)) throw new Error('parts do not share a rest pose: ' + s.name) })
     const g = s.geometry.clone()
     if (g.attributes.color_1) g.setAttribute('color', g.attributes.color_1) // the exporter puts an empty white set first
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'skinIndex', 'skinWeight'].includes(k)) g.deleteAttribute(k)
+    for (const k of Object.keys(g.attributes)) {
+      if (!['position', 'normal', 'color', 'skinIndex', 'skinWeight'].includes(k)) { g.deleteAttribute(k); continue }
+      const a = g.attributes[k]
+      if (a.isInterleavedBufferAttribute) {
+        const out = new a.data.array.constructor(a.count * a.itemSize)
+        for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) out[i * a.itemSize + c] = a.data.array[i * a.data.stride + a.offset + c]
+        g.setAttribute(k, new THREE.BufferAttribute(out, a.itemSize, a.normalized))
+      }
+    }
     const si = g.attributes.skinIndex, n = si.count, ix = new Uint16Array(n * 4), w = new Float32Array(n * 4)
     for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) { ix[i * 4 + c] = map[si.getComponent(i, c)]; w[i * 4 + c] = g.attributes.skinWeight.getComponent(i, c) }
     g.setAttribute('skinIndex', new THREE.BufferAttribute(ix, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4))
@@ -55,9 +63,16 @@ export function cast(players) {
 
 export async function loadBodies(names) {
   const loader = new GLTFLoader()
-  return Object.fromEntries(await Promise.all([...new Set(names)].map(async k => {
-    const g = await loader.loadAsync(`/models/${k}.glb`)
-    const clip = n => g.animations.find(a => a.name === n)
+  const unique = [...new Set(names)]
+  const genders = [...new Set(unique.map(k => k.endsWith('_female') ? 'female' : 'male'))]
+  const [banks, models] = await Promise.all([
+    Promise.all(genders.map(async g => [g, (await loader.loadAsync(`/models/clips_${g}.glb`).catch(() => ({ animations: [] }))).animations])),
+    Promise.all(unique.map(async k => [k, await loader.loadAsync(`/models/${k}.glb`)])),
+  ])
+  const bank = Object.fromEntries(banks)
+  return Object.fromEntries(models.map(([k, g]) => {
+    const anims = g.animations?.length ? g.animations : bank[k.endsWith('_female') ? 'female' : 'male'] ?? []
+    const clip = n => anims.find(a => a.name === n)
     const isLow = n => lower.test(n), isUp = n => !lower.test(n)
     const clips = {
       aimUp: part(clip('Pistol_Aim_Neutral'), 'aimUp', isUp), idleLow: part(clip('Pistol_Idle_Loop'), 'idleLow', isLow),
@@ -69,7 +84,7 @@ export async function loadBodies(names) {
     rifle.removeFromParent()
     fuse(g.scene)
     return [k, { scene: g.scene, clips, rifle }]
-  })))
+  }))
 }
 
 export class Actor {
@@ -156,7 +171,7 @@ export class Actor {
     const T = this.track, i = Math.max(0, at(T, t)), a = T[i], b = T[Math.min(i + 1, T.length - 1)], span = b[0] - a[0]
     const f = span > 0 ? THREE.MathUtils.clamp((t - a[0]) / span, 0, 1) : 0
     this.pos.set(a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f)
-    this.age = Math.max(a[4], b[4], span) * 1 // seconds of silence this position sits in
+    this.age = Math.max(a[4] ?? 0, b[4] ?? 0, span) * 1 // seconds of silence this position sits in
     this.speed = span > 0 ? Math.hypot(b[1] - a[1], b[3] - a[3]) / span : 0
     const h0 = this.heads[i], h1 = this.heads[Math.min(i + 1, T.length - 1)]
     let yaw = h0 + turn(h1 - h0) * f
