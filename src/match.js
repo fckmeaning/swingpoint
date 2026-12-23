@@ -46,7 +46,7 @@ const HOW = { opponentEliminated: 'by elimination', bombDefused: 'by defuse', bo
 async function review(id) {
   const M = await fetch(`/data/matches/${id}.json`).then(r => r.ok ? r.json() : null).catch(() => null)
   if (!M) { $('#scope').textContent = DEMO ? 'This match is not in the demo. Choose one below.' : 'This match is not here. Add its file below.'; return begin() }
-  tabs($('#evidence')); $('#report').hidden = false
+  const open = tabs($('#evidence')); $('#report').hidden = false
   const T = Object.keys(M.teams), P = M.players, by = new Map(M.rounds.map(r => [r.id, r])), who = p => P[p]?.[0] ?? 'Unknown'
   const wins = t => M.games.filter(g => g.score[t] > g.score[T.find(x => x !== t)]).length
   let us = homeTeam(T, M.home) ?? T[0], pick = null
@@ -95,7 +95,7 @@ async function review(id) {
   }
 
   function draw() {
-    $('#title').textContent = `${M.teams[us]} ${wins(us)}–${wins(them())} ${M.teams[them()]}`; document.title = `${M.teams[us]} vs ${M.teams[them()]}: match review`
+    $('#title').textContent = `${M.teams[us]} ${wins(us)}\u2060–\u2060${wins(them())} ${M.teams[them()]}`; document.title = `${M.teams[us]} vs ${M.teams[them()]}: match review`
     $('#scope').textContent = `${M.date}. ${M.games.map(g => `${nice(g.map)} ${g.score[us]}–${g.score[them()]}`).join(', ')}.${M.whole === false ? ' The file stops before the last map ended, so the review covers only the rounds in it.' : ''}${M.known ? '' : ' At least one team is new to the model, so both start as equals.'}${M.abilities ? '' : ' No ability positions in this file, so abilities are missing in 3D.'}`
     $('#teams').replaceChildren(...T.map(t => { const b = el('button', '', M.teams[t]); b.type = 'button'; b.setAttribute('aria-pressed', t === us); b.onclick = () => { us = t; draw() }; return b }))
     $('#strip').replaceChildren(...M.games.map(g => { const d = el('div', 'map'), c = el('div', 'cols'), n = el('div', 'nums'), R = M.rounds.filter(r => r.game === g.id); d.style.width = `${R.length * 19}px`
@@ -106,6 +106,7 @@ async function review(id) {
     const lost = M.rounds.filter(r => r.winner !== us && 1 - r.low[0] >= .75).sort((a, b) => a.low[0] - b.low[0])
     $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && e.kind === 'kill' && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
     const turns = M.rounds.flatMap(r => r.steps.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
+    const decided = []
     $('#turns').replaceChildren(...turns.map(([r, e]) => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${place(r)}, ${clock(e.t)}`)))
     const S = {}; for (const r of M.rounds) for (const p in r.swing) { const s = S[p] ??= { n: 0, k: 0, d: 0, a: 0, net: 0, duel: 0, support: 0, spike: 0, death: 0 }, w = r.swing[p], [a, b, c] = r.count[p]; s.n++; s.k += a; s.d += b; s.a += c
       s.net += Object.values(w).reduce((x, y) => x + y, 0); s.duel += w.duel + w.damage; s.support += w.assist + w.trade + w.utility; s.spike += w.objective; s.death += w.death }
@@ -114,6 +115,15 @@ async function review(id) {
     for (const [p, s] of rows) { const tr = el('tr'), bar = svg('svg', { 'aria-hidden': 'true' }), w = Math.abs(s.net) / top * 48; bar.append(svg('line', { x1: '50%', x2: '50%', y1: 0, y2: 30, stroke: '#ffffff40' }), svg('rect', { x: (s.net < 0 ? 50 - w : 50) + '%', width: w + '%', y: 10, height: 10, rx: 2, fill: color(P[p][1]) }))
       ;[[who(p)], [M.teams[P[p][1]], 'hide'], [s.k], [s.d], [s.a], [f(s.net)], [bar, 'ci'], [f(s.duel), 'hide'], [f(s.support), 'hide'], [f(s.spike), 'hide'], [f(s.death), 'hide']].forEach(([x, c]) => { const td = el('td', c); td.append(x); tr.append(td) }); body.append(tr) }
     $('#people').replaceChildren(tab)
+    // the three things to say first, each opening its evidence
+    const say = (big, head, sub, go) => { const b = el('button', 'f'), h = el('h3', '', head); b.type = 'button'; b.append(el('div', 'big', big), h, el('p', '', sub)); b.onclick = go; decided.push(b) }
+    const look = r => { round(r); $('#hr').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }) }
+    const saved = M.rounds.filter(r => r.winner === us && 1 - r.low[0] >= .75).length
+    if (lost.length) say(String(lost.length), `${lost.length === 1 ? 'Round' : 'Rounds'} lost from 75% or better`, `${M.teams[us]} won ${saved} from 25% or worse. Start with ${place(lost[0])}: ${pct(1 - lost[0].low[0])}, then lost.`, () => look(lost[0]))
+    else { const hard = M.rounds.filter(r => r.winner === us).sort((a, b) => a.low[0] - b.low[0])[0]; if (hard) say(pct(hard.low[0]), 'Lowest chance in a round they won', `${place(hard)}. ${M.teams[us]} lost no round from 75% or better.`, () => look(hard)) }
+    if (turns[0]) { const [r, e] = turns[0]; say(signed(us === r.att ? e.d : -e.d), 'Biggest single moment', `${line(e)}. ${place(r)}, ${clock(e.t)}.`, () => look(r)) }
+    const best = rows.find(([p]) => P[p][1] === us); if (best) say(f(best[1].net), `${who(best[0])} added the most`, `Rounds gained for ${M.teams[us]} over the match: ${best[1].k} kills, ${best[1].d} deaths, ${best[1].a} assists.`, () => { open('squad'); $('#evidence').scrollIntoView({ block: 'start' }) })
+    $('#decided').replaceChildren(...decided)
     const H = M.habits.filter(x => x.team === us && x.n >= 5).sort((a, b) => Math.abs(b.yes - b.usual) - Math.abs(a.yes - a.usual))
     $('#habits').replaceChildren(...H.slice(0, 8).map(x => { const r = x.where.length && by.get((x.where.find(w => by.get(w[0]).winner !== us) ?? x.where[0])[0]), t = r && x.where.find(w => w[0] === r.id)[1], head = `${NAME[x.what] ?? x.what}, ${x.side === 'att' ? 'attack' : 'defence'}`, sub = `${x.yes} of ${x.n} rounds, usual is about ${Math.round(x.usual)}${r ? `. Example: ${place(r)}` : ''}`
       return r ? moment(r, t, String(x.yes), head, sub) : (() => { const m = el('div', 'm'), p = el('p', '', head); p.append(el('span', '', sub)); m.append(el('b', 'n', '0'), p); return m })() }))

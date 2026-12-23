@@ -12,23 +12,23 @@ export const RESULT = {
   clutch: ['rounds with their last player alive', 'Trade the last player in pairs and play the clock.', 'Hold the numbers and make the last player come to you.'],
   map: ['whole rounds here', 'Weigh this side in the veto and prepare your best plan for it.', 'Weigh this side in the veto: it is one to look for.']
 }
-// Habits they show more often than other teams: [how to say it, what to practise].
+// Habits that set them apart: [how to say it, what to practise if they do it more than others, if they do it less].
 export const HABIT = {
-  first_death_alone: ['lose their first player far from everyone', 'Look for the lone player early and leave after the kill.'],
-  dry_contact: ['take the first fight without using an ability', 'Hold the first angle with a crossfire: they arrive without cover.'],
-  dry_defence: ['take the first fight without using an ability', 'Use a flash or drone on first contact: they answer with aim only.'],
-  grouped_25: ['have four or more together at 25 s', 'Drill the fast rotation, and keep one player to catch the group from behind.'],
-  spread_25: ['have nobody grouped at 25 s', 'Pick one lane and fight it two against one.'],
-  stack_25: ['stack three or more defenders at 25 s', 'Show presence in one area, then finish in the other.'],
-  late_start: ['wait past 45 s for the first fight', 'Take space early and keep utility for the last 40 seconds.'],
-  spread_when_up: ['spread out after going a player ahead', 'After losing one, regroup and trade the nearest lone player.'],
-  grouped_when_down: ['stay tight together after losing a player', 'Keep area damage and stuns for the group after your first kill.'],
-  rush: ['are on a plant area within 20 s', 'Drill the first 20 seconds: early delay utility and a fixed fallback spot.'],
-  split_hit: ['hit an area from two sides', 'Assign one player to each entrance and practise falling back together.'],
-  readable_20: ['show their target by 20 s', 'Call the rotation at 20 s and check it against the rounds below.'],
-  empty_site_15: ['leave a plant area empty at 15 s', 'Prepare one fast plan with a scout on each area at 15 s.'],
-  few_at_plant: ['plant with two or fewer players near', 'Contest the plant: practise the quick push onto the planter.'],
-  leave_site: ['are off the area 8 s after the plant', 'On the retake, clear the outside positions before the spike.'],
-  retake_alone: ['take the first retake fight alone', 'After the plant, hold the entrance in pairs and take the first one.'],
-  dry_retake: ['start the retake without an ability', 'After the plant, hold close angles: they come in without cover.']
+  first_death_alone: ['lose their first player far from everyone', 'Look for the lone player early and leave after the kill.', 'Their first loss is usually covered: expect a trade, so attack in pairs.'],
+  dry_contact: ['take the first fight without using an ability', 'Hold the first angle with a crossfire: they arrive without cover.', 'Expect an ability before the first fight. Wait it out, then swing together.'],
+  dry_defence: ['take the first fight without using an ability', 'Use a flash or drone on first contact: they answer with aim only.', 'Expect an ability on first contact. Send one player to draw it, then go.'],
+  grouped_25: ['have four or more together at 25 s', 'Drill the fast rotation, and keep one player to catch the group from behind.', 'Do not stack early: at 25 s they are still spread over the map.'],
+  spread_25: ['have nobody grouped at 25 s', 'Pick one lane and fight it two against one.', 'Expect a group by 25 s. Keep a rotation ready.'],
+  stack_25: ['stack three or more defenders at 25 s', 'Show presence in one area, then finish in the other.', 'They stay balanced: fakes gain little, so win one lane and trade.'],
+  late_start: ['wait past 45 s for the first fight', 'Take space early and keep utility for the last 40 seconds.', 'Be set early: their first fight comes before 45 s.'],
+  spread_when_up: ['spread out after going a player ahead', 'After losing one, regroup and trade the nearest lone player.', 'They stay close when ahead: use area abilities, not lone duels.'],
+  grouped_when_down: ['stay tight together after losing a player', 'Keep area damage and stuns for the group after your first kill.', 'After your first kill they split up. Clear the map in pairs.'],
+  rush: ['are on a plant area within 20 s', 'Drill the first 20 seconds: early delay utility and a fixed fallback spot.', 'Early on you can fight for space: they seldom go straight to an area.'],
+  split_hit: ['hit an area from two sides', 'Assign one player to each entrance and practise falling back together.', 'They mostly come through one entrance. Set the crossfire there.'],
+  readable_20: ['show their target by 20 s', 'Call the rotation at 20 s and check it against the rounds below.', 'Do not rotate on early signs: they hide the target well.'],
+  empty_site_15: ['leave a plant area empty at 15 s', 'Prepare one fast plan with a scout on each area at 15 s.', 'Both areas are covered early. Win a fight first, then choose.'],
+  few_at_plant: ['plant with two or fewer players near', 'Contest the plant: practise the quick push onto the planter.', 'The planter is protected. Save abilities for the retake.'],
+  leave_site: ['are off the area 8 s after the plant', 'On the retake, clear the outside positions before the spike.', 'They stay on the area after the plant. Clear close corners first.'],
+  retake_alone: ['take the first retake fight alone', 'After the plant, hold the entrance in pairs and take the first one.', 'They retake together. Use delay abilities to split them.'],
+  dry_retake: ['start the retake without an ability', 'After the plant, hold close angles: they come in without cover.', 'Abilities come before the retake. Play further from the spike.']
 }

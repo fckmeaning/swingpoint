@@ -4,8 +4,10 @@ export function mean(v, cluster) { // whole matches stay together: rounds of one
   const n = v.length; if (!n) return null
   const m = v.reduce((a, b) => a + b, 0) / n, g = new Map(); v.forEach((x, i) => g.set(cluster[i], (g.get(cluster[i]) || 0) + x - m))
   const c = g.size, se = c > 1 ? Math.sqrt([...g.values()].reduce((a, b) => a + b * b, 0) * c / (c - 1)) / n : Infinity, half = crit(c) * se
-  return { m, half, n, c, p: se > 0 ? 2 * (1 - cdf(Math.abs(m / se) * 1.96 / crit(c))) : 1 }
+  return { m, n, c, se, ...range(m, se, c) }
 }
+// Half the 95% range, and how often chance alone would give a value this far from zero.
+const range = (m, se, c) => ({ half: crit(c) * se, p: se > 0 ? 2 * (1 - cdf(Math.abs(m / se) * 1.96 / crit(c))) : 1 })
 const cdf = z => { const t = 1 / (1 + .2316419 * z), d = .3989423 * Math.exp(-z * z / 2); return 1 - d * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))) }
 const inScope = (F, r, s) => (!F.map || r.map === F.map) && (!F.side || s === F.side) && (!F.patch || r.patch === F.patch)
 
@@ -27,7 +29,10 @@ export function gather(D, F) {
   for (const [key, v] of mine) { const [what, s] = key.split('|'), yes = v[0].yes !== null
     if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds: v.reduce((a, x) => a + x.p, 0) / v.length }) }
     else { const base = {}, all = peers.get(key) || []; for (const x of all) { const b = base[x.r.map] ??= [0, 0]; b[0] += x.yes; b[1]++ }
-      const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), q = mean(v.map(x => x.yes - (base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total)), v.map(x => x.r.sid)), flagged = v.filter(x => x.yes), rate = flagged.length / v.length
+      const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), usual = x => base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total, sid = x => x.r.sid
+      const q = mean(v.map(x => x.yes - usual(x)), v.map(sid)), o = mean(all.map(x => x.yes - usual(x)), all.map(sid)), flagged = v.filter(x => x.yes), rate = flagged.length / v.length
+      // The other teams' average is uncertain too, and a team that never does it has no spread of its own: 0 of 170 is not proof of 0%.
+      const near = (flagged.length + 1) / (v.length + 2); q.se = Math.hypot(Math.max(q.se, Math.sqrt(near * (1 - near) / v.length)), o?.se ?? 0); Object.assign(q, range(q.m, q.se, q.c))
       habits.push({ key, what, s, v: flagged, ...q, rate, peers: rate - q.m, price: D.price.find(p => p.what === what && p.side === s) }) } }
   return { rounds, kills, results, habits }
 }
