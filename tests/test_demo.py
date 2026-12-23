@@ -24,6 +24,12 @@ def test_contract(tmp_path):
     assert all(sum(t in (r['att'],r['def']) for r in season['rounds'])>=150 for t in season['teams'])
     assert {r['seen']['site'] for r in season['rounds'] if r['att']=='79'} == {0}
     ids = json.loads((tmp_path/'rounds/index.json').read_bytes())
+    for key in ids:
+        replay = json.loads((tmp_path/'rounds'/f'{key}.json').read_bytes())
+        for e in replay['events']:
+            if 'cast' in e:
+                assert len(e['path'])>=2 and e['path'][0]==e['cast'] and e['path'][-1]==e['to']
+    assert 'Demo Ember' in json.loads((tmp_path/'matches/index.json').read_bytes())[-1]['teams']
     for m in json.loads((tmp_path/'matches/index.json').read_bytes()):
         report = json.loads((tmp_path/'matches'/f"{m['id']}.json").read_bytes())
         for r in report['rounds']:

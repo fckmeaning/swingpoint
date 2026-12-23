@@ -190,7 +190,7 @@ def headline(D, destination=None):
         m,se = mean(won-odds,sid)
         half = (1.96+2.4/(c-2))*se
         p = erfc(abs(m)*1.96/(half*sqrt(2))) if half else 1.
-        result = dict(team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
+        result = dict(home=team,team=D["teams"][team],what=what,side=side,rounds=len(rows),matches=c,
                       won=float(won.mean()),odds=float(odds.mean()),gain=float(m),half=float(half))
         tests[team].append((p,habit,result))
     eligible = []

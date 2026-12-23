@@ -248,7 +248,7 @@ def peers():
     return n
 
 
-def analyse(path, extra=None, say=lambda *a: None):
+def analyse(path, extra=None, say=lambda *a: None, *, force_pool=False):
     say("Reading the match file", 0.05)
     sid, games = describe(path)
     if not re.fullmatch(r"[\w-]{1,40}", sid):
@@ -263,12 +263,18 @@ def analyse(path, extra=None, say=lambda *a: None):
     for r in rounds:
         by[r["game"]].append(r)
     work = [(sid, elo, games, v[i:i + 6]) for v in by.values() for i in range(0, len(v), 6)]
-    done, parts = 0, []
-    with ProcessPoolExecutor(min(6, len(work))) as pool:
-        for f in as_completed([pool.submit(chunk, w) for w in work]):
-            parts += f.result()
-            done += 1
-            say(f"Rebuilding rounds in 3D, {len(parts)} of {len(rounds)}", 0.2 + 0.7 * done / len(work))
+    parts = []
+    # Avoid spawning and loading several copies of the model for a small 2D review.
+    small = not force_pool and len(rounds)<=30 and not any((ingest.ROOT / ".derived" / f"{r['map']}.solid.npy").exists() for r in rounds)
+    if small:
+        for w in work:
+            parts.extend(chunk(w))
+            say(f"Scoring rounds, {len(parts)} of {len(rounds)}", .2+.7*len(parts)/len(rounds))
+    else:
+        with ProcessPoolExecutor(min(6, len(work))) as pool:
+            for f in as_completed([pool.submit(chunk, w) for w in work]):
+                parts += f.result()
+                say(f"Rebuilding rounds in 3D, {len(parts)} of {len(rounds)}", 0.2 + 0.7 * len(parts)/len(rounds))
     say("Writing the review", 0.95)
     (DATA / "rounds").mkdir(parents=True, exist_ok=True)
     MATCHES.mkdir(parents=True, exist_ok=True)

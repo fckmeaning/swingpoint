@@ -74,7 +74,7 @@ def arena(root):
 class DemoOdds:
     kind = 'Demo rule'
     def many(self, states, elo=0):
-        return [s.get('final',max(.04,min(.96,.5+.1*(s['att']-s['def'])+.14*(s['plant'] is not None)))) for s in states]
+        return [s.get('final',max(.04,min(.96,.54+.04*(s['att']-s['def'])+.07*(s['plant'] is not None)))) for s in states]
 
 
 def fixture(rng, game, n, att, defense, won, site, fast):
@@ -121,7 +121,7 @@ def fixture(rng, game, n, att, defense, won, site, fast):
     t = 24 if fast else 34
     if fast or rng.random()<.4:
         event(t-4,'ability',a[1],ability='dark-cover',cast=[1600 if fast else 1300,(lane-2)*100,0],view=[1,0,0])
-    if rng.random()<.55:
+    if rng.random()<(.58 if won else .45):
         event(t,'kill',a[0],b[0])
         event(t+2,'kill',b[1],a[0])
     else:
@@ -130,9 +130,11 @@ def fixture(rng, game, n, att, defense, won, site, fast):
     event(40,'plant',a[2])
     event(50,'kill',a[1],b[1])
     event(54,'kill',a[3],b[2])
-    event(58,'kill',a[2],b[3])
-    for j in range(1,4 if won else 5):
-        event(58+4*j,'kill',b[4],a[j])
+    for j,victim in enumerate([1,3,4]):
+        event(58+4*j,'kill',b[4],a[victim])
+    event(72,'kill',a[2],b[3])
+    if not won:
+        event(76,'kill',b[4],a[2])
     event(84,'explode' if won else 'defuse',None if won else b[4])
     win = dict(t=84,type='bombExploded' if won else 'bombDefused',team=att if won else defense)
     return dict(game=game,series=game,n=n,map='relay',att=att,att_won=won,win=win,start=start,
@@ -145,7 +147,7 @@ def generate(root=ROOT):
     arena(root)
     maps = dict(relay=dict(cx=0,cy=0,size=[80,80],sites=SITES,spread=0,
                            openings=[[[x,y+2*i] for i in range(-2,3)] for x in (16,-2) for _,y in SITES]))
-    season = dict(demo=True,teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
+    season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps=maps)
     index, ids, odds = [], [], DemoOdds()
     uses, ops = [], []
     for k in range(24):
@@ -157,7 +159,7 @@ def generate(root=ROOT):
         while max(score.values(),default=0)<13 or abs(score[pair[0]]-score[pair[1]])<2:
             n = len(rounds)+1
             att,defense = pair if n<=12 or (n>24 and n%2) else pair[::-1]
-            won = rng.random() < (.23 if defense=='79' else .56)
+            won = rng.random() < (.48 if defense=='79' else .58)
             fast = att=='79' or rng.random()<.25
             site = 0 if att=='79' else rng.randrange(2)
             r,tracks = fixture(rng,game,n,att,defense,won,site,fast)
@@ -182,8 +184,8 @@ def generate(root=ROOT):
                         x,y = e[field][:2]
                         e[field] = [y/100,0,-x/100]
                 if 'cast' in e:
-                    e.update(view=[0,0,-1],family='smoke',to=[e['cast'][0],0,-23],how='demo',path=[])
-            data = dict(demo=True,series=game,map='relay',round=n,date=date,patch='demo',teams=teams,
+                    e.update(view=[0,0,-1],family='smoke',to=[e['cast'][0],0,-23],how='demo',path=[e['cast'],[e['cast'][0],0,-23]])
+            data = dict(demo=True,home='79' if '79' in pair else pair[0],series=game,map='relay',round=n,date=date,patch='demo',teams=teams,
                         winner=r['win']['team'],how=r['win']['type'],end=84,model=odds.kind,p0=p0,
                         clock=round(clock,4),curve=export_round.curve(r,odds,0),events=ev,tracks=tracks,
                         players={p:dict(v,role=ROLE[v['agent']],rating=None,swing={a:round(b,4) for a,b in swing[p].items()})
@@ -197,7 +199,7 @@ def generate(root=ROOT):
         ops.extend(profiles.operator_rounds(raw))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=['relay'],rounds=n))
-        save(root/'matches'/f'{game}.json',dict(id=game,teams=teams,date=date,known=False,whole=True,demo=True,
+        save(root/'matches'/f'{game}.json',dict(id=game,home='79' if '79' in pair else pair[0],teams=teams,date=date,known=False,whole=True,demo=True,
              games=[dict(id=game,map='relay',n=1,score=score)],players=names,abilities=True,rounds=rounds,
              habits=[dict(team=p,what=w,side=s,yes=sum(x[0] for x in vals),n=len(vals),usual=0,
                           where=[[key,t] for f,key,t in vals if f]) for (p,w,s),vals in habits.items()]))
@@ -213,7 +215,7 @@ def generate(root=ROOT):
     profiles.write(root,uses,True)
     save(root/'coach.json',season)
     save(root/'rounds/index.json',ids)
-    save(root/'matches/index.json',index)
+    save(root/'matches/index.json',index[1:]+index[:1])
     import numpy as np
     from winprob import accuracy
     rows = season['rounds']
@@ -221,6 +223,11 @@ def generate(root=ROOT):
                        np.array([r['p0'] for r in rows]),np.ones(len(rows)),'Demo rule at round start')
     save(root/'accuracy.json',dict(metrics,demo=True))
     coach.headline(season, destination=root/'headline.json')
+    if (root/'headline.json').exists():
+        home = json.loads((root/'headline.json').read_bytes())['home']
+        first = next(key for key in ids if home in json.loads((root/'rounds'/f'{key}.json').read_bytes())['teams'])
+        replay = json.loads((root/'rounds'/f'{first}.json').read_bytes())
+        save(root/'round.json',dict(replay,home=home))
 
 
 if __name__ == '__main__':
