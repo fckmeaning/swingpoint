@@ -201,7 +201,7 @@ def generate(root=ROOT):
     for name in ARENAS:
         arena(root,name)
     season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps={})
-    index, ids, uses, ops, reports = [], [], [], [], []
+    index, ids, uses, ops, reports, both, plan, fights = [], [], [], [], [], [], [], {}
     stood = {name:[[] for _ in range(4)] for name in ARENAS}
     rotation, schedule = list(TEAMS), []
     for week in range(18):
@@ -229,6 +229,8 @@ def generate(root=ROOT):
             for p in pair:
                 bank[p].paid(p==winner)
             uses.extend(profiles.casts(r,odds,{}))
+            both.extend(profiles.combos(r,odds,{}))
+            fights.setdefault(game,[]).extend(utility.gunfights(r))
             row, = coach.rows_of(game,{},[r],odds,observe)
             if 'open' in row['seen']:
                 stood[name][row['seen']['open']].append(r.pop('stood'))
@@ -243,6 +245,7 @@ def generate(root=ROOT):
             ids.append(key)
             rounds.append(dict(intake.moments(r,data,swing),seen=row['seen'],open=True))
         ops.extend(profiles.operator_rounds(raw))
+        plan.extend(profiles.operator_plan(raw,odds,{}))
         names = {p:[v['name'],v['team'],v['agent']] for p,v in r['players'].items()}
         teams = {p:TEAMS[p] for p in pair}
         index.append(dict(id=game,teams=list(teams.values()),date=date,maps=[name],rounds=len(raw)))
@@ -258,8 +261,8 @@ def generate(root=ROOT):
             v = np.array(v)
             middle.append(v[((v-v.mean(0))**2).sum((1,2)).argmin()].round(1).tolist())
         season['maps'][name] = dict(cx=0,cy=0,size=[80,80],sites=SITES,spread=0,openings=middle)
-    profiles.write_operators(root,ops,True)
-    profiles.write(root,uses,True)
+    profiles.write_operators(root,ops,True,plan)
+    profiles.write(root,uses,True,both,utility.summary(utility.study(list(fights.items()),60)[0]))
     # Leave the reviewed team out of its own reference group.
     peers = defaultdict(Counter)
     for report in reports:
@@ -309,7 +312,7 @@ def generate(root=ROOT):
                     row['how'] in ('bombExploded','bombDefused'), 60<=max(k[0] for k in row['kills'])<=95, -abs(lows[f"{row['game']}_{row['n']}"]-.15))
         best = max(season['rounds'],key=example)
         opening = f"{best['game']}_{best['n']}"
-    (root/'round.json').write_bytes((root/'rounds'/f'{opening}.json').read_bytes())
+    save(root/'round.json',dict(json.loads((root/'rounds'/f'{opening}.json').read_bytes()),id=opening))
 
 
 if __name__ == '__main__':

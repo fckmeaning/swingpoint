@@ -7,6 +7,8 @@ import { loadBodies, Actor, at, cast } from './actors.js'
 import { makeAbilities } from './abilities.js'
 import { portraits } from './portraits.js'
 import { makeHud } from './hud.js'
+import { makeScout } from './scout.js'
+import { makeDraw } from './draw.js'
 import { isBeat } from './util.js'
 
 const $ = s => document.querySelector(s)
@@ -124,9 +126,15 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   const mark = () => { for (const b of modes) { const on = b.dataset.m === S.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on) } hud.profile(S.mode === 'follow' ? S.who : null) }
   const show = (mode, who = S.who) => { S.mode = mode; S.who = who; S.orbit = S.tilt = 0; S.zoom = 1; mark() }
   for (const b of modes) b.onclick = () => show(b.dataset.m)
-  const PANELS = [['#who', '#impact'], ['#info', '#about']]
-  const panel = want => { for (const [b, p] of PANELS) { const on = b === want && $(p).hidden; $(p).hidden = !on; $(b).classList.toggle('on', on); $(b).setAttribute('aria-expanded', on) } hud.moved() }
-  for (const [b] of PANELS) $(b).onclick = () => panel(b)
+  const round = q.get('round') ?? R.id ?? `${R.series}_${R.round}`, ask = q.get('scout'), scout = makeScout({ scene, world, R, HEX, id: round, foe: R.teams[q.get('of')] ? q.get('of') : them, want: { what: ask, of: R.teams[q.get('of')] }, box: $('#habit'), calm })
+  const PANELS = [['#who', '#impact'], ['#habits', '#scout'], ['#pen', '#draw'], ['#info', '#about']]
+  const panel = want => { for (const [b, p] of PANELS) { const on = b === want && $(p).hidden; $(p).hidden = !on; $(b).classList.toggle('on', on || p === '#scout' && scout.state.on); $(b).setAttribute('aria-expanded', on) } hud.moved() }
+  // The habits stay on the map when their panel is closed or another one opens; the button takes them off again.
+  const habits = () => { const on = !scout.state.on; scout.set(on)?.then(() => hud.moved()); $('#habits').setAttribute('aria-pressed', on); if (on === $('#scout').hidden) panel('#habits'); else panel(null) }
+  for (const [b] of PANELS) $(b).onclick = b === '#habits' ? habits : () => panel(b)
+  // Drawing lasts as long as its bar is open. The round stops, unless the whole map is in view and stays still.
+  const draw = makeDraw({ scene, world, camera, canvas, renderer, frame: () => composer.render(0), R, id: round, bar: $('#ink'), begin: () => { if (S.play && S.mode !== 'map') toggle(); S.t = Math.min(S.t, R.end) } })
+  new MutationObserver(() => { if (draw.state.on === $('#draw').hidden) draw.set(!$('#draw').hidden) }).observe($('#draw'), { attributes: true, attributeFilter: ['hidden'] })
   for (const b of document.querySelectorAll('.shut')) b.onclick = () => { const [open] = PANELS.find(([, p]) => !$(p).hidden); panel(null); $(open).focus({ preventScroll: true }) }
   // One step at a time through what decided the round: this is how a coach reads it.
   const LEAD = 2.6, step = d => { const list = beats.filter((b, i) => !i || b.t - beats[i - 1].t > 1.2).map(b => Math.max(0, b.t - LEAD)), t = S.t; const to = d > 0 ? list.find(x => x > t + .05) : list.findLast(x => x < t - 1.5); S.t = to ?? (d > 0 ? R.end : 0); S.jump = true; if (S.mode === 'map') show('director'); if (!S.play) toggle() }
@@ -136,29 +144,29 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   // Numbers pick players in the order of the faces at the top, as they do for a VALORANT observer.
   const order = [...$('#ta .men').children, ...$('#tb .men').children]
   addEventListener('keydown', e => {
-    if (S.intro || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,select,textarea')) return
+    if (S.intro || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,select,textarea') || draw.key(e)) return
     if (e.code === 'Space') { if (e.target.closest?.('button,a,summary')) return; e.preventDefault(); if (!e.repeat) toggle(); return }
     if (e.key === 'ArrowRight') return step(1)
     if (e.key === 'ArrowLeft') return step(-1)
     if (e.repeat) return
     if (e.key === 'Escape') { const open = PANELS.find(([, p]) => !$(p).hidden); if (open) { panel(null); $(open[0]).focus({ preventScroll: true }) } else if (S.mode !== 'director') show('director'); return }
     const k = e.key.toLowerCase()
-    if (k === 'a') show('director'); else if (k === 'm') show('map'); else if (k === 'i') panel('#who'); else if (k === '?' || k === 'h') panel('#info')
+    if (k === 'a') show('director'); else if (k === 'm') show('map'); else if (k === 'i') panel('#who'); else if (k === 's') habits(); else if (k === 'd') panel('#pen'); else if (k === '?' || k === 'h') panel('#info')
     else if (/^Digit\d$/.test(e.code) && !e.shiftKey) order[(+e.code[5] + 9) % 10]?.click()
   })
   // A mouse click leaves no focus behind, so the space bar keeps meaning play and pause.
   for (const box of ['#foot', '#top']) $(box).addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur() })
   const held = new Map(), gap = () => { const [a, b] = [...held.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
-  canvas.onpointerdown = e => { held.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId) }
-  canvas.onpointermove = e => { const was = held.get(e.pointerId); if (!was) return; const now = [e.clientX, e.clientY]
+  canvas.onpointerdown = e => { if (!held.size && draw.down(e)) { if (draw.state.busy) canvas.setPointerCapture(e.pointerId); return } held.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId) }
+  canvas.onpointermove = e => { if (draw.move(e)) return; const was = held.get(e.pointerId); if (!was) return; const now = [e.clientX, e.clientY]
     if (held.size === 2) { const g = gap(); held.set(e.pointerId, now); S.zoom = THREE.MathUtils.clamp(S.zoom * g / Math.max(1, gap()), .45, 2); return } // two fingers zoom
     S.orbit -= (now[0] - was[0]) * .005; S.tilt += (now[1] - was[1]) * .004; held.set(e.pointerId, now) }
-  canvas.onpointerup = canvas.onpointercancel = e => held.delete(e.pointerId)
+  canvas.onpointerup = canvas.onpointercancel = e => { if (!draw.up(e)) held.delete(e.pointerId) }
   canvas.onwheel = e => { S.zoom = THREE.MathUtils.clamp(S.zoom * Math.exp(e.deltaY * .001), .45, 2) }
   if (S.intro) { S.t = S.from = from; if (calm.matches) S.play = false }
   // Leaves the opening note and plays the round from just before the first fight.
   const watch = () => { S.intro = false; $('#intro').hidden = true; document.body.classList.remove('intro'); S.t = Math.max(0, (kills[0]?.t ?? 4) - 5); S.jump = S.play = true; $('#play').textContent = 'Pause'; fit(); hud.moved(); $('#play').focus({ preventScroll: true }) }
-  mark(); $('#play').textContent = S.play ? 'Pause' : 'Play'
+  mark(); $('#play').textContent = S.play ? 'Pause' : 'Play'; if (ask && !S.intro) { if (innerWidth > 800) habits(); else { scout.set(true); $('#habits').classList.add('on'); $('#habits').setAttribute('aria-pressed', true) } } // on a phone the panel would cover the map
 
   // ---- camera: every mode gives a target and an offset; one spring moves between them
   const look = new THREE.Vector3(), eye = new THREE.Vector3(), goalLook = new THREE.Vector3(), goalEye = new THREE.Vector3()
@@ -312,7 +320,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   // ---- loop
   const view = new THREE.Frustum(), mview = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 4)
   const stats = { frames: [], hold: 0 }
-  window.__replay = { camera, S, actors, THREE, beats, composer, world, sun, hud, cpu: [], stats, renderer, R, seek: t => { S.t = t; S.jump = true }, get scale() { return scale } }
+  window.__replay = { camera, S, actors, THREE, beats, composer, world, sun, hud, scout, draw, cpu: [], stats, renderer, R, seek: t => { S.t = t; S.jump = true }, get scale() { return scale } }
   let last = performance.now(), slow = 0, easy = 0, age = 0, noRaiseUntil = 0, patience = 15000
   function frame(now) {
     requestAnimationFrame(frame)
@@ -335,7 +343,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     S.cut = false; look.lerp(goalLook, k); eye.lerp(goalEye, k)
     camera.position.copy(eye); camera.lookAt(look)
     sun.target.position.copy(look); sun.position.copy(look).addScaledVector(world.sun, 60); sun.target.updateMatrixWorld()
-    effects(t); abilities.draw(t, camera); paths(t); world.time(t)
+    effects(t); abilities.draw(t, camera); paths(t); scout.draw(t, camera, THREE.MathUtils.clamp(camera.position.distanceTo(look) * .022, 1, 3.4)); world.time(t)
     hud.draw(t, camera, S.mode === 'map')
     composer.render(real)
     S.jump = false

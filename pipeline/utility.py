@@ -109,7 +109,11 @@ def one(sid):
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
         return sid, []
-    return sid, [[(y, f, sorted({l[:3] for l in links})) for y, f, links in rows] for r in pickle.loads(path.read_bytes()) for _, rows in kills(r)]
+    return sid, [k for r in pickle.loads(path.read_bytes()) for k in gunfights(r)]
+
+
+def gunfights(r):
+    return [[(y, f, sorted({l[:3] for l in links})) for y, f, links in rows] for _, rows in kills(r)]
 
 
 def collect():
@@ -189,8 +193,8 @@ def pooled(names):
     return {n: (KIND[n[0]], *n[1:]) for n in names if n[0] in KIND}
 
 
-def fit():
-    series = pickle.loads(DATA.read_bytes())
+def study(series, least=400):
+    """Fits on the earlier matches and checks on the last 15%. Combinations seen fewer than `least` times are left out."""
     n = len(series)
     a, b = int(n * 0.70), int(n * 0.85)
     seen = {}
@@ -205,7 +209,7 @@ def fit():
     for l, c in seen.items():
         if l in merge:
             total[merge[l]] = total.get(merge[l], 0) + c
-    names = sorted(l for l, c in total.items() if c >= 400)
+    names = sorted(l for l, c in total.items() if c >= least)
     tr, va, te, dev = Choice(series[:a], names), Choice(series[a:b], names), Choice(series[b:], names), Choice(series[:b], names)
     scores = []
     for lam in (3.0, 30.0, 100.0, 300.0, 1000.0):
@@ -266,6 +270,27 @@ def fit():
               "test_gain_over_no_utility": boot(L0 - L1, te.sid), "test_gain_over_control_only": boot(Lc - L1, te.sid),
               "cells_tested": len(cells), "cells_kept": len(kept), "test_slope_of_kept": {"value": slope() if kept else None, "ci95": [float(x) for x in np.percentile(boots, [2.5, 97.5])]},
               "cells": cells, "kept": sorted((c for c in cells if c["kept"]), key=lambda c: -c["lift"])}
+    return report, kept
+
+
+def summary(report=None):
+    """What the season pages say about this: every family against a plain dash or jump used the same way."""
+    if report is None:
+        if not REPORT.exists():
+            return None
+        report = json.loads(REPORT.read_text(encoding="utf-8"))
+    r2 = lambda v: round(float(v), 2)
+    cells = [dict(family=c["ability"], shape=c["shape"], start=AGES[c["age"]], end=AGES[c["age"] + 1], n=c["n"], times=r2(np.exp(c["lift"])),
+                  low=r2(np.exp(c["lift"] - 1.96 * c["se"])), high=r2(np.exp(c["lift"] + 1.96 * c["se"])), kept=c["kept"])
+             for c in report["cells"] if c["control"]]
+    gain = report["test_gain_over_control_only"]
+    # The gain is in log loss per kill: positive and clear of zero means the abilities helped to say who dies in matches never seen.
+    return dict(kills=report["kills"], cells=cells, unseen=dict(value=round(gain["mean"], 5), low=round(gain["ci95"][0], 5), high=round(gain["ci95"][1], 5)))
+
+
+def fit():
+    report, kept = study(pickle.loads(DATA.read_bytes()))
+    cells = report["cells"]
     MODEL.write_bytes(pickle.dumps({"kept": kept}))
     REPORT.write_text(json.dumps(report, indent=1), encoding="utf-8")
     show = {k: v for k, v in report.items() if k not in ("kept", "cells")}

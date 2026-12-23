@@ -38,3 +38,7 @@
 }
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#sheet .ev a,#sheet figcaption a{display:inline-block;padding:4px 0}@media print{#sheet .ev a,#sheet figcaption a{padding:0}}
 .hold{margin-bottom:4px}
+#packet{max-width:940px;margin:22px auto 0;background:var(--card);color:#2c3634;border-radius:6px;padding:24px 40px;font-size:15px}#packet[hidden]{display:none}#packet h2{font-size:22px;color:var(--on)}#packet p{margin:6px 0;max-width:80ch}#kept{list-style:none;padding:0;margin:12px 0}#kept li{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;border-top:1px solid #1b242633;padding:8px 0}#kept a{color:var(--on);font-weight:700}#kept small{flex:1;min-width:180px;color:#55605c}#kept .none{color:#55605c}
+#packet button,#packet .file{font:inherit;font-weight:700;color:var(--on);background:none;border:1px solid #1b242666;border-radius:4px;padding:8px 14px;cursor:pointer}#packet .act{display:flex;flex-wrap:wrap;gap:8px}#packet .file{position:relative}#packet .file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}#packet .file:focus-within,#packet :focus-visible{outline:3px solid #0f7f90;outline-offset:2px}
+@media screen and (max-width:820px){#packet{padding:20px 18px}}@media print{#packet{display:none!important}}
+@media print{.where .more{display:none}}

@@ -138,7 +138,7 @@ function siteShare(G, M) {
 let repaint = () => {}
 new ResizeObserver(() => repaint()).observe($('#map'))
 const vs = (r, s) => `${day(r.date, true)}, ${teamName(s === 'att' ? r.def : r.att)}`
-const link = (r, t) => `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&back=${encodeURIComponent(location.hash.slice(1))}`
+const link = (r, t, more = '') => `/?round=${r.id}&t=${more.includes('scout=open') ? '0&mode=map' : Math.max(0, t - 4).toFixed(1)}${more}&back=${encodeURIComponent(location.hash.slice(1))}`
 
 // ---------- rounds that show it ----------
 // The odds on a card are those when the situation began, so they can differ from the lowest chance on the match page.
@@ -148,7 +148,7 @@ function drawOpenings(G) {
   const M = D.maps[shown], box = $('#opens'); if (!M?.openings?.length || F.side === 'def') { $('#ho').textContent = 'Attack openings'; box.replaceChildren(el('p', 'empty', F.side === 'def' ? 'Openings describe the attack. Choose both sides or attack to see them.' : 'No openings learned for this map.')); G.opens = []; return }
   const mine = G.rounds.filter(x => x.s === 'att' && x.r.map === shown && x.r.seen.open !== undefined), all = D.rounds.filter(r => r.map === shown && r.att !== F.team && r.seen.open !== undefined)
   $('#ho').textContent = `Attack openings on ${nice(shown)}`
-  G.opens = M.openings.map((shape, i) => { const v = mine.filter(x => x.r.seen.open === i); return { key: `open:${i}|att`, what: `open:${i}`, s: 'att', shape, i, habit: true, v: v.map(x => ({ ...x, p: x.r.p0, t: 20, at: null })), n: v.length, share: v.length / (mine.length || 1), peers: all.filter(r => r.seen.open === i).length / (all.length || 1) } })
+  G.opens = M.openings.map((shape, i) => { const v = mine.filter(x => x.r.seen.open === i); return { key: `open:${i}|att`, what: `open:${i}`, s: 'att', shape, i, habit: true, v: v.map(x => ({ ...x, p: x.r.p0, t: 20, at: null, scout: '&scout=open' })), n: v.length, share: v.length / (mine.length || 1), peers: all.filter(r => r.seen.open === i).length / (all.length || 1) } })
   keepFocus(box, () => box.replaceChildren(...G.opens.filter(o => o.n || o.peers > .05).sort((a, b) => b.n - a.n).map(o => {
     const b = el('button', 'f open'), pic = el('span', 'pic'), im = el('img'), sv = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }); b.type = 'button'; b.dataset.key = o.key; b.setAttribute('aria-pressed', focus === o.key); im.src = `/data/${shown}.plan.png`; im.alt = ''; pic.style.aspectRatio = `${M.size[0]}/${M.size[1]}`; pic.append(im)
     for (const [x, y] of o.shape) { const d = el('i'); d.style.left = (.5 + (y - M.cy) / M.size[0]) * 100 + '%'; d.style.top = (.5 - (x - M.cx) / M.size[1]) * 100 + '%'; pic.append(d) }
@@ -166,7 +166,7 @@ function drawRounds(G, sel) {
   $('#hr').textContent = total ? `${title}: ${Math.min(8, total)} of ${total}` : 'No such rounds in these filters'
   $('#rounds').replaceChildren(...v.slice(0, 8).map(x => roundCard(x, `${pct(x.p)} ${WHEN[x.what ?? sel?.what] ?? 'at that moment'}`)))
 }
-function roundCard(x, text) { const open = have.has(x.r.id), a = el(open ? 'a' : 'div', 'r', `${nice(x.r.map)}, round ${x.r.n}`); if (open) a.href = link(x.r, x.t); a.style.setProperty('--c', x.won ? 'var(--us)' : 'var(--lo)')
+function roundCard(x, text) { const open = have.has(x.r.id), a = el(open ? 'a' : 'div', 'r', `${nice(x.r.map)}, round ${x.r.n}`); if (open) a.href = link(x.r, x.t, x.scout); a.style.setProperty('--c', x.won ? 'var(--us)' : 'var(--lo)')
   a.append(el('span', '', vs(x.r, x.s)), el('span', '', `${x.won ? 'Won' : 'Lost'}${', '}${text}${open ? '' : ', no 3D yet'}`)); return a }
 
 // ---------- tables ----------

@@ -33,12 +33,12 @@ PRICE = dict(classic=0, ghost=500, sheriff=800, spectre=1600, bulldog=2050, phan
 NEUTRAL = dict(area=.5, fast=.4, late=.07, lurk=.4, group=.42, pick=.2, deep=.22, light=.2, solo=.25,
                splits=[(2, 2, .46), (3, 2, .15), (2, 3, .15), (2, 1, .1), (1, 2, .1), (5, 0, .02), (0, 5, .02)], dry=(.24, .28), sniper=(.3, .55), edge={})
 STYLE = {
-    '79': dict(NEUTRAL, area=.62, fast=.46, group=.5, solo=.15, edge=dict(all=.04, retake=.15, after_plant=-.12)),
+    '79': dict(NEUTRAL, pair=1, area=.62, fast=.46, group=.5, solo=.15, edge=dict(all=.04, retake=.15, after_plant=-.12)),
     '80': dict(NEUTRAL, area=.4, fast=.28, late=.17, group=.3, lurk=.5, sniper=(.36, .72), edge=dict(all=.02, pistol=.25)),
     '81': dict(NEUTRAL, fast=.48, dry=(.52, .4), solo=.36, edge=dict(retake=-.15)),
-    '82': dict(NEUTRAL, area=.45, fast=.36, splits=[(1, 4, .34), (2, 2, .34), (1, 3, .14), (3, 2, .1), (0, 5, .08)], deep=.42, edge=dict(down_att=.45, down_def=-.35)),
+    '82': dict(NEUTRAL, pair=1, area=.45, fast=.36, splits=[(1, 4, .34), (2, 2, .34), (1, 3, .14), (3, 2, .1), (0, 5, .08)], deep=.42, edge=dict(down_att=.45, down_def=-.35)),
     '83': dict(NEUTRAL, area=.57, group=.68, lurk=.2, light=.1, edge=dict(all=.05, clutch=.55, eco=-.2)),
-    '84': dict(NEUTRAL, area=.38, pick=.3, fast=.42, edge=dict(all=.1, first_def=.45, up_def=-1.0)),
+    '84': dict(NEUTRAL, pair=1, area=.38, pick=.3, fast=.42, edge=dict(all=.1, first_def=.45, up_def=-1.0)),
 }
 
 class Ground:
@@ -263,13 +263,13 @@ class Round:
         self.events.append(dict(id=len(self.events), t=t, kind=kind, actor=actor, target=target, before=before, after=after, **extra))
         return t
 
-    def cast(self, t, p, ability, ahead):
+    def cast(self, t, p, ability, ahead, rng=None):
         side = 1 if p in self.A else -1
         x, y = self.at(p, t)
         self.event(t, 'ability', p, ability=ability)
         e = self.events[-1]
-        aim = self.rng.uniform(-.12, .12)
-        e.update(cast=[*e['apos'], 0], view=[side, aim, 0], land=[max(-36, min(35, x + side * ahead)), max(-26, min(26, y + aim * ahead))])
+        aim = (rng or self.rng).uniform(-.12, .12)
+        e.update(quality='ok', cast=[*e['apos'], 0], view=[side, aim, 0], land=[max(-36, min(35, x + side * ahead)), max(-26, min(26, y + aim * ahead))])
 
     # ----- fights -----
     def strength(self, side):
@@ -415,9 +415,19 @@ class Round:
             plan.append((rng.uniform(8.2, 9.8), self.D[4], 'trapwire', 5))
         if not dry_a and not any(p in self.A for _, p, *_ in plan):
             plan.append((contact - gap(False), main[-1 if main[-1] != self.A[0] else 0], {'0': 'cloudburst', '1': 'dark-cover', '2': 'recon-bolt', '3': 'slow-orb', '4': 'cyber-cage'}[main[-1][-1]], 18))
-        for t, p, ability, ahead in sorted(plan):
+        # Some teams have a set opener: the scouting cast, then a smoke from the next spot seconds later.
+        own, mine = random.Random(f'{self.teams}{contact}'), []
+        if contact > 13.5 and self.A[1] in main and self.A[2] in main and own.random() < sa.get('pair', 0):
+            scout = early if any(t == early for t, *_ in plan) else own.uniform(9, 11.5)
+            if scout != early:
+                mine.append((scout, self.A[2], 'recon-bolt', 24))
+            mine.append((scout + own.uniform(1.4, 3.4), self.A[1], 'dark-cover', 20))
+        # A dash towards the fight reveals and blocks nothing. The utility study needs some to compare every other ability with.
+        if self.A[0] in main and own.random() < .55:
+            mine.append((contact - own.uniform(.8, 3.5), self.A[0], 'tailwind', 8))
+        for t, p, ability, ahead in sorted(plan + mine):
             if t > 4:
-                self.cast(t, p, ability, ahead)
+                self.cast(t, p, ability, ahead, own if (t, p, ability, ahead) in mine else None)
 
         def ready(ids, t):  # those who have stopped walking near the area
             return [p for p in ids if self.free(p) <= t + .4 and self.at(p, t)[1] * sign > 9]

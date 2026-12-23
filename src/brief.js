@@ -6,6 +6,7 @@ import './demo.css'
 import { counted, drill, HABIT, OPERATOR, RESULT } from './advice.js'
 import { DEMO, homeTeam } from './home.js'
 import { findings, gather, proof, tidy } from './stats.js'
+import { keep, kept, marksOf, pack, take, unpack } from './packet.js'
 import { drawMatchup } from './matchup-view.js'
 import { $, clock, el, json, nice, pct, side, signed, day, keepPlace } from './util.js'
 
@@ -92,7 +93,7 @@ function opening() {
     const p = plan('Where five attackers stand at 20 seconds'), went = M().sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), most = went.indexOf(Math.max(...went)), show = o.v.find(x => have.has(x.r.id))
     for (const [x, y] of o.shape) p.append(put(el('i'), x, y))
     const t = el('p'); t.append(el('b', '', pct(o.v.length / v.length)), ` of ${v.length} attack rounds, other teams ${pct(peers.filter(r => r.seen.open === o.i).length / (peers.length || 1))}. `, went[most] ? `Planted area ${most + 1} in ${went[most]} of ${o.v.length}. ` : 'No plants from it. ')
-    if (show) t.append(watch({ ...show, t: 20 }, 'Watch one'))
+    if (show) t.append(link('Watch it repeat in 3D', `/?round=${show.r.id}&t=0&mode=map&scout=open&brief=${encodeURIComponent(back())}`))
     box.append(add(el('figure'), p, add(el('figcaption'), t)))
   }
   return box
@@ -111,6 +112,8 @@ function positions(s) {
   for (const { at, n } of discs.values()) mark(at, 'cast', n)
   const holders = (operator?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s && g.score === 'all' && g.player && g.rates.equipped?.yes >= 5).sort((a, b) => b.rates.equipped.yes - a.rates.equipped.yes).slice(0, 2)
   for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f && f.high - f.low <= .3 ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : f ? '. Too few fights to rate' : ''}. `); if (g === holders[0] && f && f.high - f.low <= .3) li.append(add(el('span', 'drill'), el('b', '', 'Practise: '), OPERATOR[s])); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
+  const plot = (operator?.blueprint ?? []).filter(b => b.team === F.team && b.side === s), B = holders.length && (plot.find(b => b.map === F.map && b.stays) ?? plot.find(b => !b.map && b.stays))
+  if (B) ul.lastChild.append(el('span', 'more', ` Holders stay put until 20 s in ${B.stays.yes} of ${B.stays.n}${B.map ? '' : ', all maps'}.`))
   if (!ul.children.length) ul.append(el('li', 'aside', utility && operator ? 'No repeated ability spot or Operator holder with enough rounds.' : 'Ability and Operator profiles are not built yet.'))
   return add(el('div', 'where'), p, ul)
 }
@@ -154,8 +157,21 @@ function draw() {
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
   const how = el('p', 'how', `Odds count players alive, ${DEMO ? 'equipment, the clock and the spike' : 'health, equipment, the clock, the spike and team strength'} before each moment, and what other teams win in the same situation. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck.${DEMO ? ' The odds in this demo do not know how strong a team is.' : ''} Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
+  rounds()
   drawMatchup($('#matchup .mu'), { D, us: US, them: F.team, operator, have, name: team, map: F.map, goMap: m => { if (m === F.map || !mapsOf(F.team).some(x => x[0] === m)) return; F.map = m; location.hash = back() }, round: (o, s) => watch(o).href })
 }
+// ---------- practice packet ----------
+function rounds() {
+  const list = $('#kept'), ids = kept(), byId = new Map(D.rounds.map(r => [r.id, r])); $('#packet').hidden = false
+  list.replaceChildren(...ids.length ? ids.map(id => { const r = byId.get(id), li = el('li'), n = marksOf(id).length, off = el('button', '', 'Remove'); off.type = 'button'; off.setAttribute('aria-label', `Remove round ${r ? r.n : id}`); off.onclick = () => { keep(id, false); rounds(); $('#packed').textContent = 'Round removed from the packet. Its drawings stay.' }
+    li.append(r && have.has(id) ? link(`${nice(r.map)}, round ${r.n}`, `/?round=${id}&t=0&mode=map&brief=${encodeURIComponent(back())}`) : el('span', '', `Round ${id}, not in this season`), el('small', '', r ? `${day(r.date)}, ${team(r.att)} attack ${team(r.def)}${n ? `, ${n} mark${n > 1 ? 's' : ''}` : ''}` : ''), off); return li }) : [el('li', 'none', 'No rounds kept yet. Open a round in 3D, press D and tick Keep this round for practice.')])
+}
+$('#save').onclick = () => { const a = el('a'), p = pack({ us: US, team: F.team, map: F.map, notes: notes?.area.value ?? '' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(p)], { type: 'application/json' })); a.download = `${DEMO ? 'demo-' : ''}${F.map}-${F.team}.swingpoint.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); $('#packed').textContent = `Packet saved: our plan, ${p.rounds.length} round${p.rounds.length === 1 ? '' : 's'} and ${Object.values(p.marks).flat().length} marks.` }
+$('#load').onchange = async e => { const f = e.target.files[0], out = $('#packed'); if (!f) return
+  try { if (f.size > 400_000) throw new Error('This file is too large to be a practice packet.'); const p = unpack(await f.text(), have); if (!D.teams[p.team] || !mapsOf(p.team).some(x => x[0] === p.map)) throw new Error('This season has no brief for the team and map in this packet.')
+    take(p); F.team = p.team; F.map = p.map; location.hash = back(); draw(); let said = ''
+    if (p.notes.trim()) { const a = notes.area; if (!a.value.trim()) a.value = p.notes; else if (a.value !== p.notes) { a.value = `${a.value}\n\n${p.notes}`; said = ' Its plan was added under yours.' } a.oninput() }
+    out.textContent = `Packet opened: ${p.rounds.length} round${p.rounds.length === 1 ? '' : 's'}, ${Object.values(p.marks).flat().length} marks.${said}${p.missing ? ` ${p.missing} of its rounds are not in this season.` : ''}` } catch (x) { out.textContent = x.message } e.target.value = '' }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))
 else { $('#matchup').hidden = false; $('#matchup input').onchange = e => document.body.classList.toggle('two', e.target.checked); draw(); keepPlace(); addEventListener('hashchange', () => { draw(); scrollTo(0, 0) }) }
 window.__brief = { D, F }

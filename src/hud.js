@@ -113,6 +113,9 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
       for (const [id, what, v] of plus) { const k = el('i'); k.style.flex = v; s.append(k); const x = el('span'); x.append(el('b', '', name(id)), ` ${what === 'trade' ? 'avenged' : WHAT[what]} ${signed(v)}`); w.append(x) }
       more.append(s, w)
     }
+    // What the duel was worth before anyone shot: the model asked twice, once with each player falling.
+    if (e.flip != null) { const up = team === R.att ? e.p : 1 - e.p, low = team === R.att ? e.flip : 1 - e.flip, was = up - d, at = pct(up) - pct(low)
+      if (at > 0) { const x = el('p', 'stake'); x.append(el('b', '', `${at} point${at === 1 ? '' : 's'} rode on this duel. `), `${R.teams[team]} had ${pct(was)}%. Winning it made that ${pct(up)}%, losing it would have made it ${pct(low)}%.`); more.append(x) } }
     if (e.setup?.length) {
       const u = el('div', 'setup')
       for (const [id, ability, age, how] of e.setup) { const x = el('p'); x.append(el('b', '', `${name(id)}, ${nice(ability)}`), ` ${how === 'near' ? 'used next to this spot' : 'aimed this way'} ${Math.max(1, Math.round(age))} s earlier`); u.append(x) }
@@ -144,7 +147,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   // Labels in the scene keep clear of every panel, the two bars and each other. Panels are measured now and then: layout reads are dear.
   let seen = 0, boxes = []
   const moved = () => { seen = 0 }
-  const SOLID = ['#story', '#card', '#impact', '#about', '#intro', '#ta', '#tb', '#chance', '#demo', '#foot']
+  const SOLID = ['#story', '#card', '#impact', '#scout', '#draw', '#about', '#intro', '#ta', '#tb', '#chance', '#demo', '#foot']
   const panels = () => { if (seen++ % 12 === 0) boxes = SOLID.map(s => $(s)).filter(e => e && !e.hidden && e.offsetHeight > 20).map(e => e.getBoundingClientRect()); return boxes }
   const hits = (list, l, t, r, b, gap = 3) => list.find(q => l < q.right + gap && r > q.left - gap && t < q.bottom + gap && b > q.top - gap)
   const v = new THREE.Vector3()

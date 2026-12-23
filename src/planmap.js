@@ -11,7 +11,7 @@ export function plan(M, map, cells, hint) {
   im.src = `/data/${map}.plan.png`; im.alt = `Plan of ${nice(map)}`; pic.style.aspectRatio = `${M.size[0]}/${M.size[1]}`; pic.append(im)
   M.sites.forEach(([x, y], i) => { const d = el('u', '', i + 1), [u, v] = at(M, x, y); d.style.left = u + '%'; d.style.top = v + '%'; pic.append(d) })
   for (const c of [...cells].sort((a, b) => b.n - a.n)) { const b = el('button', 'cell'), d = el('i'), [u, v] = at(M, ...c.origin); b.type = 'button'; b.setAttribute('aria-label', c.text); b.setAttribute('aria-pressed', !!c.on); b.dataset.cell = c.origin
-    Object.assign(b.style, { left: u + '%', top: v + '%', width: 1000 / M.size[0] + '%', height: 1000 / M.size[1] + '%' }); d.style.width = d.style.height = Math.max(30, Math.sqrt(c.n / top) * 92) + '%'
+    Object.assign(b.style, { left: u + '%', top: v + '%', width: 1000 / M.size[0] + '%', height: 1000 / M.size[1] + '%' }); d.style.width = d.style.height = Math.max(c.tag ? 62 : 30, Math.sqrt(c.n / top) * 92) + '%'; if (c.tag) d.textContent = c.tag
     b.onmouseenter = b.onfocus = () => { cap.textContent = c.text }; b.onmouseleave = b.onblur = () => { cap.textContent = cells.find(c => c.on)?.text ?? hint }; b.onclick = c.pick; b.append(d); pic.append(b) }
   if (cells.some(c => c.on)) cap.textContent = cells.find(c => c.on).text
   box.append(pic, cap); return box

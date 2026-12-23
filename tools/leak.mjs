@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const RAW = /\.(zst|jsonl|pkl|parquet|sqlite|duckdb|npy|csv|part|gz|bz2|xz|7z|zip|tar|rar)$/i
+const RAW = /\.(zst|jsonl|pkl|parquet|sqlite|duckdb|npy|csv|part|gz|bz2|xz|7z|zip|tar|rar|swingpoint\.json)$/i
 const BUILT = /(^|\/)((coach|headline|ratings|round)\.json|[\w-]+\.(mesh|map|sites)\.json|[\w-]+\.(mesh|grid|tops)\.bin|[\w-]+\.(plan|light)\.png)$/i
 
 // All a published build may hold outside data/. Anything else is a stray copy, whatever it is called.
@@ -44,9 +44,13 @@ export function inGit(root) {
   return tracked.filter(p => !p.startsWith('demo/') && (/^(public\/data|\.derived|grid-data)\//.test(p) || RAW.test(p) || BUILT.test(p) || existsSync(join(root, p)) && looksReal(join(root, p))))
 }
 
+// Notes, drawings and packets stay on the computer: no page may talk to another address or report anything in the background.
+const SENDS = /\bsendBeacon\b|\bXMLHttpRequest\b|\bnew\s+(WebSocket|EventSource|RTCPeerConnection)\b|\b(fetch|import|importScripts)\(\s*["'`](https?:)?\/\//
+export const sends = root => [...files(join(root, 'src')), ...['index', 'coach', 'brief', 'match'].map(p => join(root, p + '.html')).filter(existsSync)].filter(f => { const t = readFileSync(f, 'utf8'); return SENDS.test(t) || /<script[^>]+src=["'](https?:)?\/\//i.test(t) }).map(f => path(root, f))
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(import.meta.dirname, '..')
-  const bad = [['in the build', inBuild(root)], ['in the demo folder, copied from real data', inDemo(root)], ['tracked by git', inGit(root)]].filter(([, v]) => v.length)
+  const bad = [['in the build', inBuild(root)], ['in the demo folder, copied from real data', inDemo(root)], ['tracked by git', inGit(root)], ['could leave through a page that sends data', sends(root)]].filter(([, v]) => v.length)
   for (const [where, v] of bad) console.error(`Match data ${where}:\n${v.slice(0, 20).map(f => '  ' + f).join('\n')}${v.length > 20 ? `\n  and ${v.length - 20} more` : ''}`)
   if (bad.length) process.exit(1)
   console.log('No match data in the build, the demo folder or git.')

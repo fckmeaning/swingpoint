@@ -31,16 +31,33 @@ export function drawOperator(box, file, C) {
     const head = [['', ''], ...RATES.map(([, t]) => [t])]
     right.append(C.table([['Player'], ...head.slice(1)], rows.map(g => ({ id: g.player || 'team', on: g === me, go: () => { who[s] = g.player ?? ''; spot[s] = ''; asked[s] = true; again() }, cells: [label(g), ...RATES.map(([k]) => rate(g.rates[k]))] })), 'rates'))
     right.append(el('h5', '', `${name}, by score before the round`), C.table([['Score'], ...head.slice(1)], ['tied', 'ahead', 'behind'].map(z => { const g = G.find(g => g.side === s && g.score === z && (g.player ?? '') === p); return { cells: [nice(z), ...RATES.map(([k]) => rate(g?.rates[k]))] } }), 'rates'))
-    if (asked[s]) { const links = el('div', 'found'), o = spot[s] && holds.find(q => q.on)?.origin; right.append(links)
+    const B = (file.blueprint ?? []).filter(b => b.team === F.team && b.side === s), b = B.find(b => b.map === map), wide = B.find(b => !b.map)
+    if (wide && !F.player) right.append(against(C, s, b, wide, M, asked, again))
+    if (/^(stays|moves)$/.test(asked[s])) { const links = el('div', 'found'), stay = asked[s] === 'stays'; right.append(links)
+      showRounds(links, C, s, inThreeD(C, s), (R, r) => { for (const id of Object.keys(R.players)) { if (R.players[id].team !== F.team || !R.players[id].items?.includes('operator') || r.kills.some(k => k[2] === id && k[0] <= 20)) continue
+        const a = place(R.tracks[id], 9), z = place(R.tracks[id], 22); if (!a || !z) return null; const far = Math.hypot(a[0] - z[0], a[2] - z[2]); return far <= 10 === stay ? { t: stay ? 14 : 10, scout: `&scout=op&of=${F.team}`, text: `${nm(id)} ${stay ? 'stays within' : 'moves'} ${Math.round(far)} m` } : null } return null }, stay ? 'where the holder stays' : 'where the holder has moved')
+    } else if (asked[s]) { const links = el('div', 'found'), o = spot[s] && holds.find(q => q.on)?.origin; right.append(links)
       const armed = (R, id) => R.players[id]?.team === F.team && (!p || id === p) && R.players[id].items?.includes('operator')
       showRounds(links, C, s, inThreeD(C, s).filter(r => !p || r.agents[p]), (R, r) => {
         const h = Object.keys(R.players).filter(id => armed(R, id) && (!o || [8, 9, 10].some(t => { const q = place(R.tracks[id], t); return q && inCell(M, q, o) }))); if (!h.length) return null
-        const k = r.kills.find(k => h.includes(k[1]) || h.includes(k[2])), won = k && h.includes(k[1])
-        return o ? { t: 10, text: `${nm(h[0])} here by 10 s` } : { t: k?.[0] ?? 0, text: k ? `${nm(won ? k[1] : k[2])} ${won ? 'wins' : 'loses'} the first fight at ${Math.floor(k[0])} s` : `${nm(h[0])} has no fight` }
+        const k = r.kills.find(k => h.includes(k[1]) || h.includes(k[2])), won = k && h.includes(k[1]), scout = `&scout=op&of=${F.team}`
+        return o ? { t: 10, scout, text: `${nm(h[0])} here by 10 s` } : { t: k?.[0] ?? 0, scout, text: k ? `${nm(won ? k[1] : k[2])} ${won ? 'wins' : 'loses'} the first fight at ${Math.floor(k[0])} s` : `${nm(h[0])} has no fight` }
       }, o ? `where the replay puts ${p ? name : 'a holder'} in this area at 8 to 10 s` : `${p ? name + ' starts' : 'the team starts'} with an Operator`)
     } else right.append(el('p', 'sub hint', 'Choose a player or an area to open rounds in 3D.'))
     S.append(right); return S
   })])
+}
+// What to plan against it: when it comes out, whether the holder stays put, and what happens once the holder is dead.
+const WHEN = [['full', 'Rich'], ['mid', 'Half'], ['low', 'Poor'], ['second', 'After pistol']]
+function against(C, s, here, wide, M, asked, again) {
+  const box = el('div', 'against'), some = k => here?.[k] ? [here[k], ''] : [wide[k], ', all maps'], ul = el('ul'), add = (...x) => { const li = el('li'); li.append(...x); ul.append(li) }
+  const [q, on] = some('stays'), [f, off] = some('fall'), go = (k, t) => { const b = el('button', 'text', t); b.type = 'button'; b.setAttribute('aria-pressed', asked[s] === k); b.onclick = () => { asked[s] = asked[s] === k ? false : k; again() }; return b }
+  box.append(el('h5', '', 'Playing against it')); const cols = WHEN.filter(([k]) => wide.start[k])
+  if (cols.length) box.append(C.table([['Money'], ...cols.map(([, t]) => [t])], [{ cells: [Object.assign(el('span', '', 'Starts with it'), { title: '' }), ...cols.map(([k]) => rate(wide.start[k]))] }], 'rates'), el('p', 'sub', 'All maps. Rich means the players without the Operator carry 3,900 or more each, poor under 2,500.'))
+  if (q) add(el('b', '', `Still within 10 m of the first hold at 20 to 25 s in ${pct(q.value)}`), ` of ${q.n} rounds${on} (${pct(q.low)} to ${pct(q.high)}). `, ...(here ? [go('stays', 'Rounds where they stay'), ', ', go('moves', 'rounds where they move')] : []))
+  if (f) add(el('b', '', `Once the holder is dead they win ${pct(f.won)}`), ` of ${f.rounds} rounds${off}, where the odds say ${pct(f.odds)}. ${f.gain.high < 0 ? 'They fall apart without it.' : f.gain.low > 0 ? 'They cope better than most.' : 'No more than chance: the range includes no difference.'} (${Math.round(f.gain.low * 100)} to ${Math.round(f.gain.high * 100)} points)`.replace(/-(?=\d)/g, '−'))
+  if (!q && !f) add('Too few rounds with a living or a fallen holder to say more.')
+  box.append(ul); return box
 }
 // Where a player stands at time t, between the two nearest points of the track. Null before it starts or after it ends.
 function place(T, t) {

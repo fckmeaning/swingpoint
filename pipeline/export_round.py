@@ -27,6 +27,16 @@ JUMP = 0.02  # seconds an instant relocation takes in a track
 TRADE = 5.0  # seconds
 
 
+def flipped(e, fixer):
+    """The state had the duel gone the other way: the winner's side a player down, with an average share of its health and gear."""
+    b, s = e["before"], "att" if e["side"] > 0 else "def"
+    n = b[s]
+    f = {**b, s: n - 1, s + "_hp": b[s + "_hp"] * (n - 1) / n, s + "_load": b[s + "_load"] * (n - 1) / n}
+    if fixer:  # the player defusing would have died
+        f.update(defuse=None, half=bool(b.get("half")) or b["t"] - b["defuse"] >= winprob.DEFUSE / 2)
+    return f
+
+
 def analyse(r, odds, elo):
     ev = [e for e in r["events"] if e["kind"] in ("kill", "selfkill", "teamkill", "damage", "plant", "defuse", "explode", "revive", "ability",
                                                    "defuse_start", "defuse_stop")]
@@ -36,7 +46,7 @@ def analyse(r, odds, elo):
     side = {pid: 1 if v["team"] == r["att"] else -1 for pid, v in r["players"].items()}
     swing = {pid: {"duel": 0.0, "damage": 0.0, "utility": 0.0, "assist": 0.0, "trade": 0.0, "objective": 0.0, "death": 0.0} for pid in r["players"]}
     alive = set(side)
-    clock, last, kills, out, begun = 0.0, float(p[0]), [], [], None
+    clock, last, kills, out, begun, duels = 0.0, float(p[0]), [], [], None, []
 
     def give(pid, what, v):
         swing[pid][what] += v
@@ -66,6 +76,9 @@ def analyse(r, odds, elo):
                 give(pid, what, own * w / total)
             give(hit, "death", -own)
             row["trade"] = bool(avenged)
+            if e.get("weapon") in utility.BARE and e["before"]["att" if side[who] > 0 else "def"] and "final" not in e["before"]:
+                fixer = e["before"].get("defuse") is not None and begun is not None and begun[0] == who
+                duels.append((row, flipped({**e, "side": side[who]}, fixer)))
             kills.append((e["t"], who, hit))
         elif e["kind"] == "damage" and who in side and hit in side and side[who] != side[hit]:
             give(who, "damage" if e.get("source") in utility.BARE else "utility", d * side[who])
@@ -86,6 +99,8 @@ def analyse(r, odds, elo):
                 elif begun and begun[0] == who:  # a late stop from someone else changes nothing
                     begun = None
         out.append(row)
+    for (row, _), v in zip(duels, odds.many([s for _, s in duels], elo)):  # the chance if the other player had won the duel
+        row["flip"] = round(float(v), 4)
     clock += y - last
     mine = sum(sum(v.values()) * side[pid] for pid, v in swing.items() if pid)
     return float(p[0]), out, swing, clock, y, mine
@@ -417,7 +432,7 @@ def write_opening(data, tid, keys):
     replay = json.loads((data/"rounds"/f"{key}.json").read_bytes())
     if tid not in (replay["att"],replay["def"]):
         raise ValueError(f"Replay {key} does not include team {tid}")
-    replay["home"] = tid
+    replay["home"], replay["id"] = tid, key  # the page needs to know which round of the season this is
     temp = data/"round.json.tmp"
     temp.write_bytes(json.dumps(replay,separators=(",",":")).encode())
     temp.replace(data/"round.json")

@@ -14,6 +14,7 @@ import numpy as np
 import profiles
 import decisions
 import tactics
+import utility
 import ingest
 import winprob
 from export_round import TRADE
@@ -68,11 +69,12 @@ def one(job):
     sid, elo = job
     path = ingest.OUT / f"{sid}.v{ingest.VERSION}.pkl"
     if not path.exists():
-        return [], [], []
+        return [], [], [], [], []
     _odds = winprob.Odds(sid)
     with threadpool_limits(1):
         rounds = pickle.loads(path.read_bytes())
-        return rows_of(sid, elo, rounds, _odds), [x for r in rounds for x in profiles.casts(r,_odds,elo)], list(profiles.operator_rounds(rounds))
+        return rows_of(sid, elo, rounds, _odds), [x for r in rounds for x in profiles.casts(r,_odds,elo)], list(profiles.operator_rounds(rounds)), \
+            [x for r in rounds for x in profiles.combos(r,_odds,elo)], list(profiles.operator_plan(rounds,_odds,elo))
 
 
 def rows_of(sid, elo, rounds, odds, observe=decisions.everything):
@@ -112,13 +114,15 @@ def build():
     ev = decisions.events()
     top = [s for s in order if ev.get(s, "").startswith(("VCT", "VALORANT Masters"))]
     with ProcessPoolExecutor(8) as pool:
-        rounds, uses, ops = [], [], []
-        for part, casts, equipment in pool.map(one, [(s, elo[s]) for s in top], chunksize=2):
+        rounds, uses, ops, both, plan = [], [], [], [], []
+        for part, casts, equipment, pairs, against in pool.map(one, [(s, elo[s]) for s in top], chunksize=2):
             rounds.extend(part)
             uses.extend(casts)
             ops.extend(equipment)
-    profiles.write_operators(OUT.parent,ops)
-    profiles.write(OUT.parent,uses)
+            both.extend(pairs)
+            plan.extend(against)
+    profiles.write_operators(OUT.parent,ops,plan=plan)
+    profiles.write(OUT.parent,uses,both=both,lift=utility.summary())
     games = ingest.valid_games()
     teams = {}
     for r in rounds:
