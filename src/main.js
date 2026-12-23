@@ -8,7 +8,7 @@ import { $, el, json, pct } from './util.js'
 
 const q = new URLSearchParams(location.search), asked = /^\w+$/.test(q.get('round') ?? '') ? `/data/rounds/${q.get('round')}.json` : '/data/round.json'
 const intro = document.body.classList.contains('intro') // set before the first paint, in index.html
-$('#back').href = /^[\w-]+$/.test(q.get('match') ?? '') ? `/match.html?id=${q.get('match')}` : '/coach.html#' + (q.get('back') ?? '')
+$('#back').href = q.has('brief') ? '/brief.html#' + q.get('brief') : /^[\w-]+$/.test(q.get('match') ?? '') ? `/match.html?id=${q.get('match')}` : '/coach.html#' + (q.get('back') ?? '')
 const season = json('/data/headline.json', null)
 const R = await json(asked, null)
 

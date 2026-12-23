@@ -122,7 +122,7 @@ function draw() {
   try { area.value = localStorage.getItem(key) ?? '' } catch { /* private window */ }
   const paper = el('div', 'paper'), copy = () => { paper.textContent = area.value }; copy(); area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
-  const how = el('p', 'how', `Odds count players alive, the spike and the clock before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Boxes show where an ability was used from, not where it landed, and where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
+  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Boxes show where an ability was used from, not where it landed, and where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))

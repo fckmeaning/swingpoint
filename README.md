@@ -53,7 +53,7 @@ The build runs every stage in order and continues where it stopped if you run it
 
 ## How it works
 
-1. **Win chance.** A model trained on pro rounds reads players alive, health, money, clock, spike and team strength.
+1. **Win chance.** A model trained on pro rounds reads players alive, health, equipment, the clock, the spike and team strength. Each match is scored by a model that never saw it.
 2. **Credit.** Each change in that chance is shared between the kill, the assist, the trade and the damage behind it.
 3. **Decisions.** A choice is judged by the result minus the odds at that moment, not by whether the round was won.
 4. **Tactics.** A model reads the target plant area from attacker positions and abilities. Openings are grouped by where five attackers stand at 20 seconds.
