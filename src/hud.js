@@ -71,6 +71,7 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
   function title(e) {
     if (e.kind === 'kill') return `${name(e.actor)} kills ${name(e.target)}`
     if (e.kind === 'plant') return `${name(e.actor)} plants the spike`
+    if (e.kind === 'defuse_start') return `${name(e.actor)} starts the defuse`
     if (e.kind === 'defuse') return `${name(e.actor)} defuses`
     return 'The spike detonates'
   }
@@ -82,6 +83,8 @@ export function makeHud({ R, us, them, usAtt, HEX, actors, beats, casts, faces, 
     if (e.kind === 'kill' && e.credit.some(c => c[0] === e.actor && c[1] === 'utility')) parts.push('The ability itself got the kill.')
     if (e.assists?.length) parts.push(`${e.assists.map(name).join(' and ')} set it up.`)
     if (e.kind === 'explode') { const left = c[us === R.att ? 1 : 0]; parts.push(left ? `${left} ${left === 1 ? 'defender was' : 'defenders were'} alive and could not defuse in time.` : 'No defender was left to defuse.') }
+    if (e.kind === 'defuse_start') parts.push(c[us === R.att ? 0 : 1] ? 'Only a kill can stop it now.' : 'No attacker is left to stop it.')
+    if (e.kind === 'defuse' && settled(e)) parts.push('Nobody stopped it.')
     if (e.kind === 'plant') parts.push('The clock now works for the attackers.')
     if (over && i === beats.length - 1) parts.push(`${R.teams[R.winner]} win the round ${HOW[R.how] || ''}.`)
     return parts.join(' ')

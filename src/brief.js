@@ -109,16 +109,16 @@ function positions(s) {
   const p = plan(`Where they use abilities and the Operator on ${side(s)}`), ul = el('ul'), mark = (at, c, n) => { const e = put(el('s', c, n), ...at); e.style.width = 1000 / M().size[0] + '%'; e.style.height = 1000 / M().size[1] + '%'; p.append(e) }
   const casts = (utility?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s).sort((a, b) => b.rounds - a.rounds), cells = new Map()
   for (const g of casts) { const k = [g.agent, g.ability, g.origin].join(); cells.has(k) ? cells.get(k).push(g) : cells.set(k, [g]) }
-  // One line per ability, with the same letter on every spot. Different abilities from one spot share a line.
-  const lines = [], when = gs => gs.map(x => `at ${x.start} to ${x.start + 10} s in ${x.rounds} rounds`).sort().join(' and ')
-  for (const gs of [...cells.values()].slice(0, 3)) {
-    const g = gs[0], what = `${nice(g.agent)}, ${nice(g.ability).toLowerCase()}`, line = lines.find(l => l.spots.some(o => String(o) === String(g.origin)) || l.what === what)
-    if (!line) lines.push({ what, spots: [g.origin], say: [`${what}, ${when(gs)}`] })
-    else { line.say.push(line.what === what ? when(gs) : `${what}, ${when(gs)}`); if (!line.spots.some(o => String(o) === String(g.origin))) line.spots.push(g.origin) }
-  }
-  lines.forEach(({ spots, say }, i) => { const n = 'abc'[i]; for (const at of spots) mark(at, 'cast', n); ul.append(add(el('li'), el('b', '', n), (spots.length > 1 ? 'From these spots: ' : 'From here: ') + say.join('; '))) })
+  // One line and one letter per ability, on every spot it is used from. Two abilities from one spot share the disc.
+  const uses = new Map(), discs = new Map(); for (const gs of [...cells.values()].slice(0, 3)) { const k = `${nice(gs[0].agent)}, ${nice(gs[0].ability).toLowerCase()}`; uses.has(k) ? uses.get(k).push(gs) : uses.set(k, [gs]) }
+  let i = 0; for (const [what, spots] of uses) { const n = 'abc'[i++]
+    for (const gs of spots) { const k = String(gs[0].origin); discs.set(k, { at: gs[0].origin, n: (discs.get(k)?.n ?? '') + n }) }
+    const times = new Map(); for (const g of spots.flat()) times.set(g.start, [...times.get(g.start) ?? [], g.rounds])
+    const say = [...times].sort((a, b) => a[0] - b[0]).map(([t, v]) => `at ${t} to ${t + 10} s in ${v.length > 1 ? v.slice(0, -1).join(', ') + ' and ' : ''}${v.at(-1)} rounds`).join(', ')
+    ul.append(add(el('li'), el('b', '', n), `From ${spots.length > 1 ? 'these spots' : 'here'}: ${what}, ${say}`)) }
+  for (const { at, n } of discs.values()) mark(at, 'cast', n)
   const holders = (operator?.groups ?? []).filter(g => g.team === F.team && g.map === F.map && g.side === s && g.score === 'all' && g.player && g.rates.equipped?.yes >= 5).sort((a, b) => b.rates.equipped.yes - a.rates.equipped.yes).slice(0, 2)
-  for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f && f.high - f.low <= .3 ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : f ? '. Too few fights to rate' : ''}. `); if (g === holders[0]) li.append(add(el('span', 'drill'), el('b', '', 'Practise: '), OPERATOR[s])); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
+  for (const g of holders) { const e = g.rates.equipped, f = g.rates.firstFightWon, li = el('li'); li.append(el('b', 'op', 'O'), `${D.players[g.player]?.[0] ?? 'A player'} starts with the Operator in ${e.yes} of ${e.n} rounds${f && f.high - f.low <= .3 ? `, and wins the first fight in ${pct(f.value)} (range ${pct(Math.max(0, f.low))} to ${pct(Math.min(1, f.high))})` : f ? '. Too few fights to rate' : ''}. `); if (g === holders[0] && f && f.high - f.low <= .3) li.append(add(el('span', 'drill'), el('b', '', 'Practise: '), OPERATOR[s])); ul.append(li); g.holds.slice(0, 3).forEach(h => mark(h.origin, 'op', 'O')) }
   if (!ul.children.length) ul.append(el('li', 'aside', utility && operator ? 'No repeated ability spot or Operator holder with enough rounds.' : 'Ability and Operator profiles are not built yet.'))
   return add(el('div', 'where'), p, ul)
 }
@@ -157,7 +157,7 @@ function draw() {
     const rows = area.value.split('\n').reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 50)), 0), rules = el('div', 'rules'); rules.append(...Array.from({ length: Math.max(8, rows) }, () => el('i')))
     paper.style.setProperty('--row', Math.max(14, Math.min(23, Math.floor(218 / Math.max(1, rows)))) + 'px'); paper.replaceChildren(rules, el('div', '', area.value)) }; copy(); notes = { key, area, copy }; area.oninput = () => { copy(); try { localStorage.setItem(key, area.value) } catch { /* private window */ } }
   add(plan, Object.assign(el('label', '', 'Our plan'), { htmlFor: 'plan' }), area, paper); d.append(plan); pos.append(a, d)
-  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
+  const how = el('p', 'how', `Odds count players alive, health, equipment, the clock, the spike and team strength before each moment, and what other teams win in the same situation. Solid means it passed a test that allows for the ${tried} things checked, so at most about one solid point in ten should be luck. Circles show where an ability was used from, not where it landed. Squares show where the Operator stood 8 to 10 s in. This is what they did, not a promise of what they will do.`)
   sheet.replaceChildren(top, box, pos, how); sheet.dataset.points = list.length
 }
 if (!teams.length) sheet.replaceChildren(el('h2', '', 'No opponent has enough rounds yet'))

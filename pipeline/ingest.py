@@ -82,6 +82,7 @@ class Round:
         self.hp = {p: 100 + v["armor"] for p, v in self.players.items()}
         self.plant = None
         self.fixer = self.defuse = None  # who is on the spike, and since when
+        self.over = None  # 1 or 0 for the attackers once the spike has decided the round
         self.half = False  # a defuse stopped halfway starts again from there
         self.events, self.snaps, self.last = [], [], {}
         self.win = None
@@ -95,6 +96,7 @@ class Round:
             "att_hp": sum(self.hp[p] for p in f(att)), "def_hp": sum(self.hp[p] for p in f(dfn)),
             "att_load": sum(self.players[p]["loadout"] for p in f(att)), "def_load": sum(self.players[p]["loadout"] for p in f(dfn)),
             "plant": self.plant, "defuse": self.defuse, "half": self.half,
+            **({} if self.over is None else {"final": self.over}),
         }
 
     def let_go(self, t):
@@ -187,7 +189,10 @@ def parse(sid, games, feed=None, extra=None):
                     cur.hp[row["target"]] = 100
                 elif k == "plant":
                     cur.plant = t
+                elif k in ("defuse", "explode"):
+                    cur.over = int(k == "explode")
                 elif k == "defuse_start":
+                    cur.let_go(t)
                     cur.fixer, cur.defuse = row["actor"], t
                 elif k == "defuse_stop" and row["actor"] == cur.fixer:
                     cur.let_go(t)
@@ -213,7 +218,7 @@ def parse(sid, games, feed=None, extra=None):
         att = next(t for t, s in r.side.items() if s == "attacker")
         out.append({"series": sid, "game": r.gid, "n": r.n, "map": games[r.gid]["map"], "bounds": r.bounds, "att": att,
                     "def": next(t for t in r.side if t != att), "win": r.win, "t0": r.t0, "att_won": r.win["team"] == att,
-                    "players": r.players, "events": r.events, "snaps": r.snaps, "start": {**r.state(0), **start_state(r)}})
+                    "players": r.players, "events": r.events, "snaps": r.snaps, "start": start_state(r)})
     return out
 
 
@@ -221,7 +226,7 @@ def start_state(r):
     """Full-strength state at the moment the round goes live."""
     load = lambda s: sum(p["loadout"] for p in r.players.values() if r.side[p["team"]] == s)
     pool = lambda s: sum(100 + p["armor"] for p in r.players.values() if r.side[p["team"]] == s)
-    return {"t": 0, "att": 5, "def": 5, "att_hp": pool("attacker"), "def_hp": pool("defender"), "att_load": load("attacker"), "def_load": load("defender"), "plant": None}
+    return {"t": 0, "att": 5, "def": 5, "att_hp": pool("attacker"), "def_hp": pool("defender"), "att_load": load("attacker"), "def_load": load("defender"), "plant": None, "defuse": None, "half": False}
 
 
 def assists(e, killer):

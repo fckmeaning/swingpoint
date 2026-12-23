@@ -5,7 +5,7 @@ import './demo.css'
 import { homeTeam } from './home.js'
 import { finding, roundLine } from './round-copy.js'
 import { measure } from './round-room.js'
-import { $, el, json, pct } from './util.js'
+import { $, el, isBeat, json, pct } from './util.js'
 
 const q = new URLSearchParams(location.search), asked = /^\w+$/.test(q.get('round') ?? '') ? `/data/rounds/${q.get('round')}.json` : '/data/round.json'
 const intro = document.body.classList.contains('intro') // set before the first paint, in index.html
@@ -28,7 +28,7 @@ if (R) open(); else fail('This round is not available in 3D', 'Its replay file c
 async function open() {
   const us = homeTeam([R.att, R.def].map(String), R.home) ?? R.att, them = us === R.att ? R.def : R.att
   for (const e of R.events) if (e.kind === 'explode') e.apos ??= R.events.find(x => x.kind === 'plant')?.apos // it goes off where it was planted
-  const beats = R.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind) && (e.apos || e.bpos)), from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
+  const beats = R.events.filter(isBeat), from = Math.max(0, (beats.at(-4)?.t ?? 8) - 5)
   for (const [box, id] of [['#ta', us], ['#tb', them]]) { $(box + ' .name').textContent = R.teams[id]; $(box + ' .role').textContent = id === R.att ? 'attacking' : 'defending' }
   const p = R.curve[Math.min(R.curve.length - 1, Math.floor((intro ? from : 0) * 2))][1], mine = us === R.att ? p : 1 - p
   $('#pa').textContent = pct(mine); $('#pb').textContent = 100 - Math.round(mine * 100) + '%'; $('#bar i').style.width = pct(mine)

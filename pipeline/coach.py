@@ -232,9 +232,9 @@ def headline(D, destination=None, *, home=None):
                     for match,arena,hit,*_ in items:
                         peers[match,arena] += (hit,1)
             se = habit_error(se,won.sum(),len(rows),peers,baseline)
-        elif what.startswith("map:"):
-            # What every other team gains on this map and side belongs to the map, or to the odds, and not to this team.
-            others = [x for other in D["teams"] if other!=team for x in groups.get((other,what,side),()) if x[0] not in own]
+        else:
+            # What every other team gains in the same situation belongs to the situation, or to the odds, and not to this team.
+            others = [x for other in D["teams"] if other!=team for x in groups.get((str(other),what,side),()) if x[0] not in own]
             if len({x[0] for x in others})>=6:
                 ids,_,_,q,w = map(np.asarray,zip(*others))
                 usual,wide = mean(w-q,ids)
@@ -247,7 +247,9 @@ def headline(D, destination=None, *, home=None):
     # One family: the opening may name any team, so it answers for every test that could have been shown.
     tests.sort(key=lambda x:x[0])
     limit = max((i for i,(p,_,_) in enumerate(tests,1) if p<=.1*i/len(tests)),default=0)
-    eligible = [(p,x) for p,habit,x in tests[:limit] if not habit]
+    # Without a chosen team the opening scouts an opponent, so the home team is tested but not shown.
+    us = None if home is not None else D["teams"].get(D.get("home"))
+    eligible = [(p,x) for p,habit,x in tests[:limit] if not habit and x["team"] != us]
     dest = destination or OUT.parent / "headline.json"
     if not eligible:
         dest.unlink(missing_ok=True)

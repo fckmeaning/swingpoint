@@ -196,7 +196,7 @@ def moments(r, data, swing):
     """What the report says about one round."""
     win, s = r["win"]["team"], 1 if r["win"]["team"] == r["att"] else -1
     of = lambda p: p if s > 0 else 1 - p
-    ev = [e for e in data["events"] if e["kind"] in ("kill", "plant", "defuse", "explode")]
+    ev = [e for e in data["events"] if e["kind"] in ("kill", "plant", "defuse", "explode") or e["kind"] == "defuse_start" and abs(e["d"]) >= .05]
     curve = data["curve"][::2]
     if curve[-1][0] != data["curve"][-1][0]:
         curve.append(data["curve"][-1])

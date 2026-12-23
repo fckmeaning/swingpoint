@@ -35,9 +35,9 @@ export function gather(D, F) {
   const results = [], habits = []
   for (const [key, v] of mine) { const [what, s] = key.split('|'), yes = v[0].yes !== null
     if (!yes) { const q = mean(v.map(x => x.won - x.p), v.map(x => x.r.sid)); let odds = v.reduce((a, x) => a + x.p, 0) / v.length
-      // The odds before a round do not know the map. What every other team gains on it too belongs to the map, not to this team.
-      if (what.startsWith('map:')) { const own = new Set(v.map(x => x.r.sid)), o = D.rounds.filter(r => 'map:' + r.map === what && !own.has(r.sid) && (!F.patch || r.patch === F.patch)), u = mean(o.map(r => (r.won ? 1 : 0) - r.p0), o.map(r => r.sid))
-        if (u?.c >= 6) { const usual = s === 'att' ? u.m : -u.m; q.m -= usual; odds += usual; q.se = Math.hypot(q.se, u.se); Object.assign(q, range(q.m, q.se, q.c)) } }
+      // What every other team gains in the same situation belongs to the situation, or to the odds, and not to this team.
+      const own = new Set(v.map(x => x.r.sid)), others = (what.startsWith('map:') ? D.rounds.filter(r => 'map:' + r.map === what && (!F.patch || r.patch === F.patch)).map(r => ({ r, won: r.won === (s === 'att'), p: s === 'att' ? r.p0 : 1 - r.p0 })) : peers.get(key) ?? []).filter(x => !own.has(x.r.sid)), u = mean(others.map(x => x.won - x.p), others.map(x => x.r.sid))
+      if (u?.c >= 6) { q.m -= u.m; odds += u.m; q.se = Math.hypot(q.se, u.se); Object.assign(q, range(q.m, q.se, q.c)) }
       results.push({ key, what, s, v, ...q, won: v.filter(x => x.won).length / v.length, odds }) }
     else { const base = {}, all = peers.get(key) || []; for (const x of all) { const b = base[x.r.map] ??= [0, 0]; b[0] += x.yes; b[1]++ }
       const total = all.reduce((a, x) => a + x.yes, 0) / (all.length || 1), usual = x => base[x.r.map]?.[1] >= 20 ? base[x.r.map][0] / base[x.r.map][1] : total, sid = x => x.r.sid

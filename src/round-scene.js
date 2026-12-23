@@ -7,6 +7,7 @@ import { loadBodies, Actor, at, cast } from './actors.js'
 import { makeAbilities } from './abilities.js'
 import { portraits } from './portraits.js'
 import { makeHud } from './hud.js'
+import { isBeat } from './util.js'
 
 const $ = s => document.querySelector(s)
 const breathe = () => new Promise(f => setTimeout(f)) // between heavy steps, so links and buttons keep answering
@@ -106,7 +107,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
 
   const explode = R.events.find(e => e.kind === 'explode'), kills = R.events.filter(e => e.kind === 'kill'), plant = R.events.find(e => e.kind === 'plant'), defuse = R.events.find(e => e.kind === 'defuse')
   for (const e of R.events) if (e.kind === 'explode') e.apos ??= R.events.find(x => x.kind === 'plant')?.apos // it goes off where it was planted
-  const beats = R.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind) && (e.apos || e.bpos))
+  const beats = R.events.filter(isBeat)
   const acts = R.events.filter(e => beats.includes(e) || e.kind === 'ability' && e.cast)
   const shots = R.events.filter(e => (e.kind === 'damage' || e.kind === 'kill') && e.apos && e.bpos)
   const V = (a, y = 0) => new THREE.Vector3(a[0], a[1] + y, a[2])

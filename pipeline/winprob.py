@@ -62,7 +62,7 @@ def states(r):
     while tick < end:
         out.append({**last, "t": tick})
         tick += STEP
-    over = lambda s: s["def"] == 0 or (s["att"] == 0 and s["plant"] is None)
+    over = lambda s: "final" in s or s["def"] == 0 or (s["att"] == 0 and s["plant"] is None)
     return [s for s in out if not over(s)]
 
 
@@ -319,7 +319,9 @@ class Odds:
         if self.kind == "trees" and self.cal is not None:
             p = self.cal.predict(p)
         for i, s in enumerate(sts):
-            if s["def"] == 0 or too_late(s):
+            if "final" in s:
+                p[i] = s["final"]
+            elif s["def"] == 0 or too_late(s):
                 p[i] = 1.0
             elif s["att"] == 0 and s["plant"] is None:
                 p[i] = 0.0

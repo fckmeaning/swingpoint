@@ -74,7 +74,7 @@ async function review(id) {
   document.querySelectorAll('#sync [data-d]').forEach(b => b.onclick = () => { if (shift === null) return state('Mark the start of a round first.'); shift += +b.dataset.d; film.currentTime += +b.dataset.d; keep(); state(`Shifted by ${b.dataset.d > 0 ? '+' : '−'}1 s.`) })
 
   // ----- moments -----
-  const line = e => ({ kill: () => `${who(e.who)} kills ${who(e.on)}${e.with ? ` with the ${nice(e.with)}` : ''}`, plant: () => `${who(e.who)} plants the spike`, defuse: () => `${who(e.who)} defuses`, explode: () => 'The spike explodes' })[e.kind]()
+  const line = e => ({ kill: () => `${who(e.who)} kills ${who(e.on)}${e.with ? ` with the ${nice(e.with)}` : ''}`, plant: () => `${who(e.who)} plants the spike`, defuse_start: () => `${who(e.who)} starts the defuse`, defuse: () => `${who(e.who)} defuses`, explode: () => 'The spike explodes' })[e.kind]()
   function moment(r, t, big, head, sub) {
     const m = el('div', 'm'), p = el('p', '', head), go = el('div', 'go'), v = el('button', '', 'Video'); p.append(el('span', '', sub)); v.type = 'button'; v.onclick = () => show(r, t)
     if (r.open) { const a = el('a', '', '3D'); a.href = `/?round=${r.id}&t=${Math.max(0, t - 4).toFixed(1)}&match=${id}&team=${us}`; go.append(a) } go.append(v); m.append(el('b', 'n', big), p, go); return m
@@ -85,7 +85,7 @@ async function review(id) {
     pick = r; history.replaceState(null, '', `?${new URLSearchParams({ id, team: us, round: r.id })}`); $('#which').value = r.id; document.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === r.id))
     $('#hr').textContent = `${place(r)}: ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`; $('#rsub').textContent = `${M.teams[us]} ${us === r.att ? 'attack' : 'defend'}. The line is their chance to win the round.${r.seen?.site === undefined ? '' : r.seen.known ? ` From the attackers' positions, the plant area was clear by ${clock(r.seen.known)}, ${Math.round(r.seen.plant - r.seen.known)} s before the spike went down.` : ' The plant area could not be read before the plant.'}`
     chart(r)
-    $('#steps').replaceChildren(...r.steps.map(e => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${clock(e.t)}, chance now ${pct(of(r, e.p))}`)))
+    $('#steps').replaceChildren(...r.steps.map(e => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${clock(e.t)}, chance ${pct(of(r, e.p - e.d))} to ${pct(of(r, e.p))}`)))
   }
   // Drawn at its real width, so its words keep their size on a phone.
   function chart(r) {
@@ -109,7 +109,7 @@ async function review(id) {
     const k = el('div', 'key'); for (const t of [us, them()]) { const s = el('span'), i = el('i'); i.style.setProperty('--c', color(t)); s.append(i, `${M.teams[t]} win`); k.append(s) } $('#strip').append(k); k.style.flexBasis = '100%'
     // lost from a strong spot: the highest chance the loser had and when it slipped
     const lost = M.rounds.filter(r => r.winner !== us && 1 - r.low[0] >= .75).sort((a, b) => a.low[0] - b.low[0])
-    $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `No one fell after that. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
+    $('#lost').replaceChildren(...lost.length ? lost.slice(0, 6).map(r => { const worst = r.steps.filter(e => e.t >= r.low[1] && (us === r.att ? e.d : -e.d) < 0).sort((a, b) => us === r.att ? a.d - b.d : b.d - a.d)[0]; return moment(r, r.low[1], pct(1 - r.low[0]), place(r), worst ? `Biggest drop after that: ${line(worst)}, ${signed(us === r.att ? worst.d : -worst.d)}` : `They lost no one after that${r.how === 'bombExploded' ? ', but the spike timer ran out' : r.how === 'timeExpired' ? ', but the round timer ran out' : ''}. ${M.teams[r.winner]} win ${HOW[r.how] ?? ''}`) }) : none('None. No round was lost from 75% or more.'))
     const turns = M.rounds.flatMap(r => r.steps.map(e => [r, e])).sort((a, b) => Math.abs(b[1].d) - Math.abs(a[1].d)).slice(0, 6)
     const decided = []
     $('#turns').replaceChildren(...turns.map(([r, e]) => moment(r, e.t, signed(us === r.att ? e.d : -e.d), line(e), `${place(r)}, ${clock(e.t)}`)))

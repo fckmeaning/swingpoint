@@ -181,7 +181,7 @@ function table(head, rows, kind) {
 }
 function drawTables(G) {
   const order = Object.keys(NAME), rank = x => order.indexOf(x.what) + 1 || 99, sort = (a, b) => rank(a) - rank(b) || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0) || (a.s < b.s ? -1 : 1), label = x => F.side ? name(x.what) : `${name(x.what)}, ${side(x.s)}`
-  const R = G.results.filter(x => x.n >= 10).sort(sort), flat = x => Math.abs(x.rate - x.peers) < .005 && (x.rate < .005 || x.rate > .995), H = G.habits.filter(x => x.n >= 10 && !flat(x)).sort(sort), same = G.habits.filter(x => x.n >= 10 && flat(x)).length
+  const R = G.results.filter(x => x.n >= 10).sort(sort), flat = x => !x.solid && Math.abs(x.rate - x.peers) < .03 && (x.rate < .03 || x.rate > .97), H = G.habits.filter(x => x.n >= 10 && !flat(x)).sort(sort), same = G.habits.filter(x => x.n >= 10 && flat(x)).length
   $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['95% range', 'mid']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
   $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Other teams'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
   // players: duels only, so this table is not the career rating

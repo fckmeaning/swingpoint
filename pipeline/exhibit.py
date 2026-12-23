@@ -10,7 +10,8 @@ from math import exp, hypot, log
 SITES = [[16, -18], [16, 18]]
 AGENTS = ['jett', 'omen', 'sova', 'sage', 'cypher']
 NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft Pine Fern Moss Leaf Oak Dawn Beamlet Dusk Luna Nova Axis Flux Comet Ring Zenith'.split()
-EAGER, HOLD, STAY = 0, -.2, -.2  # readiness to plant, and what holding an area is worth before and after the plant
+CLOSE = 5  # metres
+EAGER, HOLD, STAY = 0, -.12, .02  # readiness to plant, and what holding an area is worth before and after the plant
 FUSE, DEFUSE, PLANT, LIMIT, SPEED = 45, 7, 4, 100, 5.2
 EDGE = [(-40, -40, 40, -38), (-40, 38, 40, 40), (-40, -38, -38, 38), (38, -38, 40, 38)]
 # Walls and cover as x0, y0, x1, y1. Every lane keeps a doorway to its plant area.
@@ -32,7 +33,7 @@ PRICE = dict(classic=0, ghost=500, sheriff=800, spectre=1600, bulldog=2050, phan
 NEUTRAL = dict(area=.5, fast=.4, late=.07, lurk=.4, group=.42, pick=.2, deep=.22, light=.2, solo=.25,
                splits=[(2, 2, .46), (3, 2, .15), (2, 3, .15), (2, 1, .1), (1, 2, .1), (5, 0, .02), (0, 5, .02)], dry=(.24, .28), sniper=(.3, .55), edge={})
 STYLE = {
-    '79': dict(NEUTRAL, area=.62, fast=.46, group=.5, solo=.15, edge=dict(all=.05, retake=.3, after_plant=-.12)),
+    '79': dict(NEUTRAL, area=.62, fast=.46, group=.5, solo=.15, edge=dict(all=.04, retake=.15, after_plant=-.12)),
     '80': dict(NEUTRAL, area=.4, fast=.28, late=.17, group=.3, lurk=.5, sniper=(.36, .72), edge=dict(all=.02, pistol=.25)),
     '81': dict(NEUTRAL, fast=.48, dry=(.52, .4), solo=.36, edge=dict(retake=-.15)),
     '82': dict(NEUTRAL, area=.45, fast=.36, splits=[(1, 4, .34), (2, 2, .34), (1, 3, .14), (3, 2, .1), (0, 5, .08)], deep=.42, edge=dict(down_att=.45, down_def=-.35)),
@@ -114,12 +115,12 @@ def ground(name):
 
 
 class Odds:
-    """The demo's own rule, fitted by fit() to neutral rounds. It knows people, kit, spike, defuse and clock, not the teams."""
+    """The demo's own rule, fitted by fit() to rounds of the whole league. It knows people, kit, spike, defuse and clock, not who plays."""
     kind = 'Demo rule'
-    BEFORE, AFTER, TAP = (.004, 3.081, .456), (.684, 2.538, .338), .371
+    BEFORE, AFTER, TAP = (0.116, 2.831, 0.436), (0.812, 2.556, 0.292), 0.453
 
     # correction for an exact player count, as '4v5' before and '4x5' after the plant
-    CELL = {'1v1': -0.19, '1v2': 0.36, '1v3': 0.59, '1v4': 0.52, '1v5': 0.77, '1x1': -0.55, '1x2': 0.03, '1x3': 0.06, '1x4': 0.13, '1x5': 0.41, '2v1': -0.55, '2v2': -0.07, '2v3': 0.07, '2v4': 0.21, '2v5': 0.23, '2x1': -0.89, '2x2': -0.35, '2x3': 0.03, '2x4': 0.21, '2x5': 0.31, '3v1': -0.99, '3v2': -0.6, '3v3': -0.38, '3v4': -0.17, '3v5': -0.05, '3x1': -0.82, '3x2': -0.27, '3x3': -0.04, '3x4': -0.03, '3x5': -0.03, '4v1': -0.3, '4v2': -0.33, '4v3': -0.44, '4v4': -0.07, '4v5': 0.04, '4x1': -0.22, '4x2': -0.13, '4x3': -0.07, '4x4': 0.02, '4x5': -0.0, '5v1': -0.45, '5v2': -0.38, '5v3': 0.13, '5v4': 0.24, '5x1': -0.41, '5x2': -0.11, '5x3': 0.18, '5x4': 0.14, '5x5': 0.11}
+    CELL = {'1v1': -0.4, '1v2': 0.17, '1v3': 0.18, '1v4': 0.53, '1v5': -0.02, '1x1': -0.5, '1x2': 0.13, '1x3': 0.29, '1x4': 0.34, '1x5': -0.03, '2v1': -0.48, '2v2': 0.04, '2v3': 0.02, '2v4': 0.12, '2v5': 0.05, '2x1': -0.89, '2x2': -0.35, '2x3': -0.07, '2x4': 0.39, '2x5': 0.2, '3v1': -0.91, '3v2': -0.59, '3v3': -0.25, '3v4': -0.08, '3v5': 0.05, '3x1': -0.72, '3x2': -0.26, '3x3': -0.1, '3x4': -0.01, '3x5': -0.01, '4v1': -0.21, '4v2': -0.28, '4v3': -0.31, '4v4': -0.06, '4v5': 0.08, '4x1': -0.23, '4x2': -0.28, '4x3': -0.03, '4x4': -0.07, '4x5': -0.05, '5v1': -0.38, '5v2': -0.38, '5v3': 0.11, '5v4': 0.23, '5x1': -0.1, '5x2': -0.09, '5x3': 0.29, '5x4': 0.2, '5x5': 0.53}
 
     @staticmethod
     def shape(s):
@@ -131,6 +132,10 @@ class Odds:
         c, k, m = self.BEFORE if s['plant'] is None else self.AFTER
         g, kit = self.shape(s)
         return c + k * g + m * kit + self.CELL.get(f"{s['att']}{'v' if s['plant'] is None else 'x'}{s['def']}", 0)
+
+    @staticmethod
+    def need(s):
+        return DEFUSE / 2 if s.get('half') else DEFUSE
 
     def one(self, s):
         if 'final' in s:
@@ -145,11 +150,12 @@ class Odds:
             return 1 / (1 + exp(-self.base(s))) * max(0., min(1., (LIMIT - PLANT - t) / 22)) ** .6
         left, start = plant + FUSE - t, s.get('defuse')
         if start is not None:  # someone is on the spike: only a kill can stop it now
-            return 0. if not s['att'] else self.TAP * max(0., 1 - (t - start) / DEFUSE)
+            return 0. if not s['att'] else self.TAP * max(0., self.need(s) - (t - start)) / DEFUSE
+        need = self.need(s)
+        if not s['att']:  # only the walk to the spike is in the way
+            return max(0., min(1., (need + 5 - left) / 5)) ** 1.5
         p = 1 / (1 + exp(-self.base(s)))
-        if not s['att']:
-            p = .03
-        return p + (1 - p) * max(0., min(1., (24 - left) / (24 - DEFUSE))) ** 2  # certain once no defuse fits
+        return p + (1 - p) * max(0., min(1., (need + 17 - left) / 17)) ** 2  # certain once no defuse fits
 
     def many(self, states, elo=0):
         return [min(1., max(0., self.one(s))) if s['t'] or 'final' in s else self.one(s) for s in states]
@@ -243,9 +249,10 @@ class Round:
             self.dead[target] = t
             (self.A if s == 'att' else self.D).remove(target)
             if after.get('defuse') is not None and target == self.fixer:
+                after['half'] = bool(after.get('half')) or t - after['defuse'] >= DEFUSE / 2
                 after['defuse'] = None
         elif kind == 'plant':
-            after['plant'] = t
+            after['plant'], self.spike = t, self.at(actor, t)
         elif kind == 'defuse_start':
             after['defuse'], self.fixer = t, actor
         self.now = after
@@ -516,31 +523,34 @@ class Round:
         for i, p in enumerate(self.D):  # closer to the spike, together
             if self.free(p) < t + 3:
                 self.go(p, max(t - 2.5, self.free(p)), [(26 + rng.uniform(-2.5, 3), rng.uniform(13, 24) * sign)], 3.6, face=-1)
-        spike = SITES[site]
+        spike = self.spike
         while True:
-            left = plant + FUSE - t
+            left, need = plant + FUSE - t, Odds.need(self.now)
             if not self.D:
                 return self.finish(self.events[-1]['t'], 'opponentEliminated', True)
-            near = [p for p in self.D if self.at(p, t)[1] * sign > 9 and self.free(p) <= t + 3]
-            if give_up or left < DEFUSE + 1.5:
+            if not self.A:  # nobody left to stop them: the closest one runs to the spike at once
+                t = min(t, self.events[-1]['t'] + self.rng.uniform(.4, 1))
+                left, give_up = plant + FUSE - t, False
+            near = self.D[:] if not self.A else [p for p in self.D if self.at(p, t)[1] * sign > 9 and self.free(p) <= t + 3]
+            if give_up or left < need + 1.5:
                 for p in self.D:  # save the guns
                     if self.free(p) < t + 3:
                         self.go(p, max(t, self.free(p)), [(36, self.at(p, t)[1] * .9)], face=1)
                 return self.finish(plant + FUSE, 'bombExploded', True)
             if near and (not self.A or len(self.A) <= 2 and rng.random() < .13):
                 p = min(near, key=lambda q: hypot(self.at(q, t)[0] - spike[0], self.at(q, t)[1] - spike[1]))
-                begin = self.go(p, max(t + .3, self.free(p)), [(spike[0] + 1, spike[1])], face=-1)
-                if plant + FUSE - begin < DEFUSE + .2:
+                begin = self.go(p, t + .3 if not self.A else max(t + .3, self.free(p)), [(spike[0] + .9, spike[1])], face=-1)
+                if plant + FUSE - begin < need + .2:
                     return self.finish(plant + FUSE, 'bombExploded', True)
                 begin = self.event(begin + .1, 'defuse_start', p)
                 if self.A:
-                    moment = begin + rng.uniform(1.2, 5.5)
+                    moment = begin + rng.uniform(1.2, need - 1.5)
                     if rng.random() < .75:
                         self.duel(moment, self.A[:], [p], bonus=1.5)
                         if p in self.dead:
                             t = moment + rng.uniform(1.5, 4)
                             continue
-                return self.finish(begin + DEFUSE, 'bombDefused', False, p)
+                return self.finish(begin + need, 'bombDefused', False, p)
             if not near or not self.A:
                 t += 1
                 continue
@@ -554,6 +564,24 @@ class Round:
         self.now['final'] = int(won)
         self.win = dict(t=round(t, 1), type=how, team=self.teams[not won])
         return self
+
+    def crowded(self):
+        """Two living enemies who stand in plain sight of each other, very close, without a shot. Nobody plays like that."""
+        since = {}
+        for i in range(int(self.win['t'] * 2)):
+            t = i / 2
+            spot = {p: self.at(p, t) for p in self.way if t < self.dead.get(p, 1e9)}
+            for a in spot:
+                if a.startswith(self.teams[0]):
+                    for d in spot:
+                        if d.startswith(self.teams[1]):
+                            (x, y), (u, v) = spot[a], spot[d]
+                            if abs(x - u) < CLOSE and abs(y - v) < CLOSE and hypot(x - u, y - v) < CLOSE and self.land.clear((x, y), (u, v), .1):
+                                if t - since.setdefault((a, d), t) >= 1.5:
+                                    return True
+                            else:
+                                since.pop((a, d), None)
+        return False
 
     # ----- the feed's own format -----
     def out(self, game, n):
@@ -580,7 +608,11 @@ class Round:
 
 
 def play(rng, game, n, att, defense, arena, money, styles=STYLE):
-    return Round(rng, att, defense, arena, money, styles).play().out(game, n)
+    for _ in range(30):  # play it again when two enemies ignored each other
+        r = Round(rng, att, defense, arena, money, styles).play()
+        if not r.crowded():
+            break
+    return r.out(game, n)
 
 
 def states(r):
@@ -591,17 +623,17 @@ def states(r):
             out.append(dict(last, t=tick))
             tick += 5
         if e['after'] is not None and 'final' not in e['after']:
-            out += [e['before'], dict(e['after'], new=e['kind'] in ('kill', 'plant'))]
+            out += [e['before'], dict(e['after'], new=e['kind'] in ('kill', 'plant', 'defuse_start'))]
             last = e['after']
     return out
 
 
 def sample(seed, rounds=800):
-    """Rounds between two teams without any habits or strengths of their own, each as (states, attack won)."""
+    """Rounds between teams of the league, each as (states, attack won). Like the real model, the rule learns what is usual here."""
     rng, out = random.Random(seed), []
     for i in range(rounds):
         money = rng.choices([('full', 'full'), ('pistol', 'pistol'), ('eco', 'full'), ('full', 'eco'), ('half', 'full'), ('full', 'half')], [8, 1, 1, 1, 1, 1])[0]
-        r, _ = play(rng, 'fit', 2, '79', '80', list(CROSS)[i % 3], money, {})
+        r, _ = play(rng, 'fit', 2, *rng.sample(sorted(STYLE), 2), list(CROSS)[i % 3], money)
         out.append((states(r), r['att_won']))
     return out
 
@@ -618,7 +650,8 @@ def fit():
             if not s['att'] or not s['def']:
                 continue
             if s.get('defuse') is not None:
-                tap.append(won)
+                if s.get('new'):
+                    tap.append(won)
             elif s['plant'] is None and s['t'] < 60:
                 rows['before'].append((*Odds.shape(s), won, 1 / len(S)))
             elif s['plant'] is not None and s['t'] < s['plant'] + 21:
@@ -652,7 +685,7 @@ def check(test):
         said += p
         was += [won] * len(S)
         w += [1 / len(S)] * len(S)
-        late += [(q, won) for q, s in zip(p, S) if s['plant'] is not None and s.get('defuse') is None and s['plant'] + FUSE - s['t'] < DEFUSE]
+        late += [(q, won) for q, s in zip(p, S) if s['plant'] is not None and s.get('defuse') is None and s['plant'] + FUSE - s['t'] < Odds.need(s)]
     said, was, w = map(np.array, (said, np.array(was, float), w))
     for b in range(10):
         m = (said >= b / 10) & (said < (b + 1) / 10 + (b == 9))

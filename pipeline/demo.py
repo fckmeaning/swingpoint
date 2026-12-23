@@ -31,7 +31,8 @@ def save(path, data):
 
 
 def arena(root,name):
-    boxes = BOXES[name]
+    # The simulator's (x, y) is the 3D view's (z, x) with z turned round, and the plan picture follows the 3D view.
+    boxes = [(b,-c,d,-a) for a,b,c,d in BOXES[name]]
     plan = Image.new('RGBA',(480,480),'#455350')
     draw = ImageDraw.Draw(plan)
     tops = Image.new('L',(80,80))

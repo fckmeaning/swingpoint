@@ -24,6 +24,9 @@ try {
       for (const t of Object.keys(D.teams)) for (const m of Object.keys(D.maps)) { await p.evaluate(h => { location.hash = h }, `team=${t}&map=${m}`); await p.waitForTimeout(40); const [solid, all, say] = await p.evaluate(() => [document.querySelectorAll('.points .tag.solid').length, document.querySelectorAll('.points li').length, document.querySelector('.points .aside')?.textContent ?? ''])
         if (solid === 1 && !say.includes('one separate') || solid === 2 && !say.includes('two separate') || solid === 3 && say || !solid && all && !say.startsWith('None')) bad.push(`${t} ${m}: ${solid}/${all} ${say}`) }
       check('Brief: the count of solid points matches the labels', !bad.length, bad.join('; ')); await p.close() })(),
+    (async () => { const g = JSON.parse(readFileSync('demo/utility.json', 'utf8')).groups[0], p = await visit(`/coach.html#team=${g.team}&map=${g.map}&side=${g.side}`)
+      await p.getByRole('tab', { name: 'Utility' }).click(); await p.locator('#utility tr.go').first().click(); await p.waitForTimeout(600); const n = await p.locator('#utility .found a').count()
+      check('Season: a repeated cast opens its rounds', n > 0 && !p.errors.length, `${n} links, ${p.errors}`); await p.close() })(),
     (async () => { for (const path of ['/coach.html', '/brief.html', '/match.html']) { const p = await visit(path, 320, 640), w = await p.evaluate(() => document.documentElement.scrollWidth); check(`${path} fits 320 px`, w <= 320, w); await p.close() } })(),
     (async () => { const maps = Object.keys(D.maps), p = await visit('/brief.html'), bad = []
       for (const t of Object.keys(D.teams)) for (const m of maps) { await p.evaluate(h => { location.hash = h }, `team=${t}&map=${m}`); await p.waitForTimeout(60); if (!await p.locator('#plan').count()) continue

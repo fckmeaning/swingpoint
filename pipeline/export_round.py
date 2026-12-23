@@ -5,7 +5,7 @@ Credit rules, all zero-sum between the two sides:
           against the killer's 65, missing parts are shared out again; the victim carries the full minus
   utility damage and kills dealt by an ability itself
   damage  the change from lost health goes to the shooter, the minus to the one hit
-  plant, defuse   to the player who did it, starting a defuse included, the minus shared by the opponents still alive; an explosion goes to the clock
+  plant, defuse   to the player who did it, what the start of a finished defuse changed included, the minus shared by the opponents still alive; an explosion goes to the clock
   clock   everything that drifted between events: nobody's credit, shown openly
 Usage: python export_round.py <series_id> <map> <round>      |  python export_round.py --rank <team_id> [map]
 """
@@ -36,7 +36,7 @@ def analyse(r, odds, elo):
     side = {pid: 1 if v["team"] == r["att"] else -1 for pid, v in r["players"].items()}
     swing = {pid: {"duel": 0.0, "damage": 0.0, "utility": 0.0, "assist": 0.0, "trade": 0.0, "objective": 0.0, "death": 0.0} for pid in r["players"]}
     alive = set(side)
-    clock, last, kills, out = 0.0, float(p[0]), [], []
+    clock, last, kills, out, begun = 0.0, float(p[0]), [], [], None
 
     def give(pid, what, v):
         swing[pid][what] += v
@@ -70,13 +70,18 @@ def analyse(r, odds, elo):
         elif e["kind"] == "damage" and who in side and hit in side and side[who] != side[hit]:
             give(who, "damage" if e.get("source") in utility.BARE else "utility", d * side[who])
             give(hit, "damage", -d * side[who])
-        elif e["kind"] in ("plant", "defuse_start", "defuse") and who in side:
+        elif e["kind"] in ("plant", "defuse") and who in side:
+            if e["kind"] == "defuse" and begun and begun[0] == who:
+                clock -= begun[1]  # the change when the defuse began belongs to the one who finished it
+                d += begun[1]
             give(who, "objective", d * side[who])
             foes = sorted(x for x in alive if side[x] != side[who]) or [x for x in side if side[x] != side[who]]
             for x in foes:  # nobody in particular lost the site, so the living opponents share it
                 give(x, "objective", -d * side[who] / len(foes))
         else:
             clock += d
+            if e["kind"] in ("defuse_start", "defuse_stop"):
+                begun = (who, d) if e["kind"] == "defuse_start" else None
         out.append(row)
     clock += y - last
     mine = sum(sum(v.values()) * side[pid] for pid, v in swing.items() if pid)

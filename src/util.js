@@ -24,3 +24,5 @@ export function keepPlace() {
   const back = performance.getEntriesByType('navigation')[0]?.type, from = document.referrer && new URL(document.referrer)
   if (y !== null && (back === 'back_forward' || back === 'reload' || from?.origin === location.origin && from.searchParams.has('round'))) scrollTo(0, +y)
 }
+// The moments a round is stepped through. A defuse counts when it starts, if that moved the odds: a quick tap does not.
+export const isBeat = e => (['kill', 'plant', 'defuse', 'explode'].includes(e.kind) || e.kind === 'defuse_start' && Math.abs(e.d) >= .05) && !!(e.apos || e.bpos)
