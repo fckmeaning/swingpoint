@@ -1,0 +1,49 @@
+// The Operator tab: who starts rounds with one, how that goes, and where they hold.
+import { el, nice, pct, side } from './util.js'
+import { inCell, inThreeD, nothing, plan, scopeNote, showRounds, swap } from './planmap.js'
+
+const RATES = [['equipped', 'Starts with it'], ['firstFightWon', 'First fight won'], ['died', 'Holder died'], ['traded', 'Death traded'], ['wonAfterDeath', 'Round won after that death']]
+const who = {}, spot = {}; let asked = {}, was = ''
+
+// The rate first, then its sample and range. Grey when the range is too wide to lean on.
+function rate(q) {
+  if (!q) { const s = el('span', 'rate weak', '–'); s.append(el('small', '', 'under 10')); return s }
+  const s = el('span', q.high - q.low > .3 ? 'rate weak' : 'rate', pct(q.value)); s.append(el('small', '', `${q.yes} of ${q.n}`), el('small', '', q.yes === q.n ? 'every round' : q.yes ? `${pct(q.low)} to ${pct(q.high)}` : 'no round')); return s
+}
+
+export function drawOperator(box, file, C) {
+  const { F, D } = C, map = C.shown(), M = D.maps[map], now = [F.team, map, F.side, F.player].join('|'), again = () => drawOperator(box, file, C)
+  if (now !== was) { for (const s of ['att', 'def']) { who[s] = F.player || ''; spot[s] = '' } asked = {}; was = now }
+  if (!file) return box.replaceChildren(el('p', 'empty', file === undefined ? 'Loading Operator rounds.' : 'Operator rounds have not been built yet. Run the season build again to add them. The rest of this page does not need them.'))
+  const G = file.groups.filter(g => g.team === F.team && g.map === map && (!F.side || g.side === F.side)), top = scopeNote(F, { foe: 'opponent', agent: 'agent', weapon: 'weapon', patch: 'patch' }), nm = p => p ? D.players[p]?.[0] ?? 'Unknown' : 'Whole team'
+  if (!G.length) return box.replaceChildren(...top, nothing(C, file.groups, `Fewer than 10 rounds across 3 matches on ${nice(map)}${F.side ? ' ' + side(F.side) : ''}, so there is nothing to show.`))
+  swap(box, [...top, ...(F.side ? [F.side] : ['att', 'def']).map(s => {
+    const S = el('section', 'look'), v = G.filter(g => g.side === s && g.score === 'all'), team = v.find(g => !g.player), right = el('div'); S.dataset.side = s
+    const h = el('h4', 'lead', nice(side(s))); S.append(h)
+    const rows = v.filter(g => g.rates.equipped?.yes && (!F.player || g.player === F.player)).sort((a, b) => !!a.player - !!b.player || b.rates.equipped.yes - a.rates.equipped.yes)
+    if (!rows.length) { const one = v.find(g => g.player === (F.player || null)), n = one?.rates.equipped?.n; S.append(el('p', 'empty', n ? `${F.player ? nm(F.player) : C.teamName(F.team)} started none of ${n} rounds on ${side(s)} with an Operator.` : `Fewer than 10 rounds across 3 matches on ${side(s)}.`)); return S }
+    const only = rows.length === 2 && !rows[0].player && rows[0].rates.equipped.yes === rows[1].rates.equipped.yes; if (only) rows.shift() // one holder: the team line would repeat them
+    const me = rows.find(g => (g.player ?? '') === who[s]) ?? rows[0], p = me.player ?? '', name = p ? nm(p) : C.teamName(F.team)
+    if (team && !F.player) h.append(el('small', '', `an Operator in ${team.rates.equipped.yes} of ${team.rates.equipped.n} rounds`))
+    const holds = me.holds.map(q => ({ origin: q.origin, n: q.yes, on: spot[s] === String(q.origin), text: `${name} here at 8 to 10 s in ${q.yes} of ${q.n} Operator rounds, ${pct(q.value)} (${pct(q.low)} to ${pct(q.high)})`, pick: () => { spot[s] = spot[s] === String(q.origin) ? '' : String(q.origin); asked[s] = true; again() } }))
+    if (M) S.append(plan(M, map, holds, holds.length ? `Where ${name} ${p ? 'is' : 'are'} at 8 to 10 s with an Operator, in 10 m areas. A bigger disc means more rounds.` : `No area is held often enough by ${name} to draw.`))
+    const label = g => { const b = el('span', '', nm(g.player)); if (only) b.append(el('small', '', 'the only holder')); return b }
+    const head = [['', ''], ...RATES.map(([, t]) => [t])]
+    right.append(C.table([['Player'], ...head.slice(1)], rows.map(g => ({ id: g.player || 'team', on: g === me, go: () => { who[s] = g.player ?? ''; spot[s] = ''; asked[s] = true; again() }, cells: [label(g), ...RATES.map(([k]) => rate(g.rates[k]))] })), 'rates'))
+    right.append(el('h5', '', `${name}, by score before the round`), C.table([['Score'], ...head.slice(1)], ['tied', 'ahead', 'behind'].map(z => { const g = G.find(g => g.side === s && g.score === z && (g.player ?? '') === p); return { cells: [nice(z), ...RATES.map(([k]) => rate(g?.rates[k]))] } }), 'rates'))
+    if (asked[s]) { const links = el('div', 'found'), o = spot[s] && holds.find(q => q.on)?.origin; right.append(links)
+      const armed = (R, id) => R.players[id]?.team === F.team && (!p || id === p) && R.players[id].items?.includes('operator')
+      showRounds(links, C, s, inThreeD(C, s).filter(r => !p || r.agents[p]), (R, r) => {
+        const h = Object.keys(R.players).filter(id => armed(R, id) && (!o || [8, 9, 10].some(t => { const q = place(R.tracks[id], t); return q && inCell(M, q, o) }))); if (!h.length) return null
+        const k = r.kills.find(k => h.includes(k[1]) || h.includes(k[2])), won = k && h.includes(k[1])
+        return o ? { t: 10, text: `${nm(h[0])} here by 10 s` } : { t: k?.[0] ?? 0, text: k ? `${nm(won ? k[1] : k[2])} ${won ? 'wins' : 'loses'} the first fight at ${Math.floor(k[0])} s` : `${nm(h[0])} has no fight` }
+      }, o ? `where the replay puts ${p ? name : 'a holder'} in this area at 8 to 10 s` : `${p ? name + ' starts' : 'the team starts'} with an Operator`)
+    } else right.append(el('p', 'sub hint', 'Choose a player or an area to open rounds in 3D.'))
+    S.append(right); return S
+  })])
+}
+// Where a player stands at time t, between the two nearest points of the track. Null before it starts or after it ends.
+function place(T, t) {
+  const i = T?.findIndex(q => q[0] >= t) ?? -1; if (i < 0) return null; const b = T[i], a = T[i - 1]; if (!a) return b[0] === t ? b.slice(1) : null
+  const k = (t - a[0]) / (b[0] - a[0] || 1); return [1, 2, 3].map(j => a[j] + (b[j] - a[j]) * k)
+}
