@@ -24,6 +24,10 @@ def test_contract(tmp_path):
     assert all(sum(t in (r['att'],r['def']) for r in season['rounds'])>=150 for t in season['teams'])
     assert {r['seen']['site'] for r in season['rounds'] if r['att']=='79'} == {0}
     ids = json.loads((tmp_path/'rounds/index.json').read_bytes())
+    opening = json.loads((tmp_path/'round.json').read_bytes())
+    headline = json.loads((tmp_path/'headline.json').read_bytes())
+    assert opening[headline['side']] == opening['winner'] == headline['home']
+    assert any(e['kind']=='defuse' for e in opening['events'])
     for key in ids:
         replay = json.loads((tmp_path/'rounds'/f'{key}.json').read_bytes())
         for e in replay['events']:

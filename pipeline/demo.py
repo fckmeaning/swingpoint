@@ -224,10 +224,15 @@ def generate(root=ROOT):
     save(root/'accuracy.json',dict(metrics,demo=True))
     coach.headline(season, destination=root/'headline.json')
     if (root/'headline.json').exists():
-        home = json.loads((root/'headline.json').read_bytes())['home']
-        first = next(key for key in ids if home in json.loads((root/'rounds'/f'{key}.json').read_bytes())['teams'])
-        replay = json.loads((root/'rounds'/f'{first}.json').read_bytes())
-        save(root/'round.json',dict(replay,home=home))
+        headline = json.loads((root/'headline.json').read_bytes())
+        home,side = headline['home'],headline['side']
+        candidates = [row for row in season['rounds'] if row[side]==home and
+                      f"{row['game']}_{row['n']}" in ids and
+                      any(x[:2]==[side,headline['what']] for x in row['rows'])]
+        if candidates:
+            best = max(candidates,key=lambda row: (row['won']==(side=='att'))==(headline['gain']>0))
+            replay = json.loads((root/'rounds'/f"{best['game']}_{best['n']}.json").read_bytes())
+            save(root/'round.json',dict(replay,home=home))
 
 
 if __name__ == '__main__':
