@@ -204,20 +204,20 @@ def main():
     target = ingest.ROOT / "public" / "data" / "accuracy.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(summary), encoding="utf-8")
-    # The separate upload-model validation cannot split very small seasons.
-    if kinds == {"table"}:
+    present = np.unique(k)
+    c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
+    tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
+    # The separate upload-model validation needs both outcomes in its training split.
+    if kinds == {"table"} or np.unique(y[tr]).size < 2:
         model = Table().fit(X,y,w)
         MODEL.parent.mkdir(parents=True, exist_ok=True)
         MODEL.write_bytes(pickle.dumps(dict(held=held,kind="table",trees=None,cal=None,table=model)))
         REPORT.write_text(json.dumps(dict(shipped="table",season=summary)),encoding="utf-8")
         return
-    present = np.unique(k)
-    c1, c2 = present[int(len(present) * 0.70)], present[int(len(present) * 0.85)]
-    tr, va, te = k < c1, (k >= c1) & (k < c2), k >= c2
     print("states", len(X), "series train/val/test", *(len(np.unique(k[m])) for m in (tr, va, te)), "rounds", round(w.sum()))
 
     table = Table().fit(X[tr], y[tr], w[tr])
-    logit = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
+    logit = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
     logit.fit(X[tr], y[tr], logisticregression__sample_weight=w[tr])
     # More attackers, health, money or strength can never lower the attackers' chance.
     best = None
@@ -234,9 +234,12 @@ def main():
 
     # Recalibrate only if cross-checking inside the validation set says it helps.
     cal = None
-    half = va & (k % 2 == 0), va & (k % 2 == 1)
+    # Missing series can leave only even or odd indices. Split the matches
+    # actually present, and skip calibration if one side would be empty.
+    validation = np.unique(k[va])
+    halves = [np.isin(k,validation[i::2]) for i in range(2)]
     gain = 0.0
-    for a, b in (half, half[::-1]):
+    for a, b in (halves, halves[::-1]) if len(validation)>1 else ():
         iso = IsotonicRegression(out_of_bounds="clip", y_min=0.005, y_max=0.995).fit(preds["trees"][a], y[a], sample_weight=w[a])
         gain += np.sum(w[b] * (logloss(y[b], preds["trees"][b]) - logloss(y[b], iso.predict(preds["trees"][b]))))
     if gain > 0:
