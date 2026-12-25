@@ -4,13 +4,15 @@
 <script>if (/[?&](round|t|mode)=/.test(location.search)) document.body.classList.remove('intro')</script>
 <img id="plan" alt="">
 <canvas id="view" role="img" aria-label="The round in 3D"></canvas>
+<div id="pov-hud" hidden aria-hidden="true"><div class="pov-cross"><i></i><i></i><i></i><i></i></div><div class="pov-bar"><span class="pov-tag">POV</span><b id="pov-name"></b><span id="pov-meta"></span><span class="pov-hint"><kbd>1</kbd>–<kbd>0</kbd> switch · <kbd>Esc</kbd> exit</span></div></div>
+<div id="killfeed" aria-hidden="true"></div>
 <header id="top">
   <div class="team" id="ta"><p><b class="name"></b> <span class="role"></span></p><div class="men"></div></div>
   <div id="chance"><div id="pa"></div><div id="mid"><div id="bar"><i></i></div><div id="clock"></div></div><div id="pb"></div></div>
   <div class="team" id="tb"><p><b class="name"></b> <span class="role"></span></p><div class="men"></div></div>
 </header>
 <main id="intro">
-  <p class="brand"><b>Swingpoint</b> Scouting and round review for VALORANT coaches</p>
+  <p class="brand"><b>Swingpoint</b> VALORANT tactical scouting &amp; 3D review</p>
   <h1></h1>
   <div id="stat" hidden>
     <p id="won"><span>Won</span><i></i><b></b></p>
@@ -18,25 +20,26 @@
     <p class="proof"></p>
   </div>
   <p id="drill" hidden></p>
-  <a id="more" href="/coach.html">See the rounds behind this</a>
+  <a id="more" href="/coach.html">See all rounds</a>
   <div class="act"><button id="watch" class="main" aria-describedby="state"><span>Watch the round</span></button><a class="main second" href="/brief.html">Scout an opponent</a></div>
   <div id="state">Loading the 3D view</div>
   <p id="now"></p>
   <nav aria-label="More"><a href="/coach.html">Season review</a><a href="/match.html">Analyse a match</a></nav>
 </main>
 <div id="left"><aside id="card" aria-label="Followed player" hidden></aside><aside id="story" aria-label="This moment" aria-live="polite"></aside></div>
-<aside id="impact" aria-labelledby="hi" hidden><button class="shut" aria-label="Close">×</button><h2 id="hi">Who moved the round</h2><p>Points of win chance each player added or lost so far. Pick one to follow.</p><div id="table"></div><p id="spike" hidden></p></aside>
+<aside id="impact" aria-labelledby="hi" hidden><button class="shut" aria-label="Close">×</button><h2 id="hi">Who moved the round</h2><p>Win-chance swing per player. Click to follow.</p><div id="table"></div><p id="spike" hidden></p></aside>
 <aside id="draw" aria-labelledby="hd" hidden><button class="shut" aria-label="Close">×</button><h2 id="hd">Draw on the map</h2><div id="ink"></div></aside>
 <aside id="scout" aria-labelledby="hs" hidden><button class="shut" aria-label="Close">×</button><h2 id="hs">Habits this season</h2><div id="habit" role="status"></div></aside>
+<aside id="maps" aria-labelledby="hm" hidden><button class="shut" aria-label="Close">×</button><h2 id="hm">Tactical arenas</h2><p class="maps-sub">Pick an arena to open in 3D.</p><div id="maplist" class="map-grid" role="list"></div></aside>
 <aside id="about" aria-labelledby="hw" hidden><button class="shut" aria-label="Close">×</button><h2 id="hw">What you are looking at</h2><p id="note"></p>
-  <h3>Keys</h3><dl><div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next moment</dd></div><div><dt><kbd>1</kbd> to <kbd>0</kbd></dt><dd>Follow a player</dd></div><div><dt><kbd>A</kbd> <kbd>M</kbd></dt><dd>Action or whole map</dd></div><div><dt><kbd>I</kbd> <kbd>?</kbd></dt><dd>Impact or this panel</dd></div><div><dt><kbd>S</kbd></dt><dd>Habits from other rounds</dd></div><div><dt><kbd>D</kbd></dt><dd>Draw on the map</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close, or stop following</dd></div></dl>
-  <p>Drag to turn the view, scroll or pinch to zoom.</p><p id="legal"></p></aside>
+  <h3>Keys</h3><dl><div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next moment</dd></div><div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Playback speed</dd></div><div><dt><kbd>1</kbd> to <kbd>0</kbd></dt><dd>Follow a player</dd></div><div><dt><kbd>A</kbd> <kbd>M</kbd></dt><dd>Action or whole map</dd></div><div><dt><kbd>V</kbd></dt><dd>First-person POV</dd></div><div><dt><kbd>T</kbd></dt><dd>Switch tactical arena</dd></div><div><dt><kbd>I</kbd> <kbd>?</kbd></dt><dd>Impact or this panel</dd></div><div><dt><kbd>S</kbd></dt><dd>Habits from other rounds</dd></div><div><dt><kbd>D</kbd></dt><dd>Draw on the map</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close, or stop following</dd></div></dl>
+  <p>Drag to orbit · Scroll or pinch to zoom.</p><p id="legal"></p></aside>
 <footer id="foot">
   <p id="hint" aria-hidden="true"><kbd>Space</kbd> play <kbd>←</kbd> <kbd>→</kbd> moments <kbd>?</kbd> all keys</p>
   <a id="back" href="/coach.html">Back<span> to review</span></a>
-  <div id="steps"><button id="prev" aria-label="Previous moment" aria-keyshortcuts="ArrowLeft">‹</button><button id="play" aria-keyshortcuts="Space">Pause</button><button id="next" aria-keyshortcuts="ArrowRight">Next moment ›</button></div>
-  <div id="graph" role="slider" tabindex="0" aria-label="Time in the round" aria-valuemin="0"><canvas id="curve"></canvas><span id="axis"></span><div id="tip"></div></div>
-  <div id="modes"><button data-m="director" aria-keyshortcuts="A">Action</button><button data-m="map" aria-keyshortcuts="M">Whole map</button><i></i><button id="who" aria-expanded="false" aria-controls="impact" aria-keyshortcuts="I">Impact</button><button id="habits" aria-expanded="false" aria-controls="scout" aria-keyshortcuts="S">Scout</button><button id="pen" aria-expanded="false" aria-controls="draw" aria-keyshortcuts="D">Draw</button><button id="info" aria-expanded="false" aria-controls="about" aria-keyshortcuts="?">About</button></div>
+  <div id="steps"><button id="prev" aria-label="Previous moment" aria-keyshortcuts="ArrowLeft">‹</button><button id="play" aria-keyshortcuts="Space">Pause</button><button id="speed" type="button" aria-label="Playback speed" title="Cycle playback speed ([ / ])">1×</button><button id="next" aria-keyshortcuts="ArrowRight">Next moment ›</button></div>
+  <div id="graph" role="slider" tabindex="0" aria-label="Time in the round" aria-valuemin="0"><div id="g-head"><span id="axis"></span><div id="g-metrics"></div><div id="g-toggles" role="group" aria-label="Timeline metrics"></div></div><canvas id="curve"></canvas><div id="tip"></div></div>
+  <div id="modes"><button data-m="director" aria-keyshortcuts="A">Action</button><button data-m="map" aria-keyshortcuts="M">Whole map</button><button data-m="pov" aria-keyshortcuts="V">POV</button><i></i><button id="mapbtn" aria-expanded="false" aria-controls="maps" aria-keyshortcuts="T" hidden>Maps</button><button id="who" aria-expanded="false" aria-controls="impact" aria-keyshortcuts="I">Impact</button><button id="habits" aria-expanded="false" aria-controls="scout" aria-keyshortcuts="S">Scout</button><button id="pen" aria-expanded="false" aria-controls="draw" aria-keyshortcuts="D">Draw</button><button id="info" aria-expanded="false" aria-controls="about" aria-keyshortcuts="?">About</button></div>
 </footer>
 <div id="load" role="status"><b>Setting up the round</b><i></i></div>
 <script type="module" src="/src/main.js"></script>

@@ -1,0 +1,43 @@
+/* Shared VCT Champions / VALORANT Premier design tokens: colors, obsidian surfaces, pearl-ivory dossiers, glows, and geometric chamfers. */
+:root{
+  /* Deep obsidian surfaces */
+  --sp-bg-deep:#070b12;
+  --sp-bg:#0b121c;
+  --sp-surface:#121c2a;
+  --sp-surface-2:#182638;
+  --sp-surface-3:#21344c;
+  --sp-glass:rgba(11,18,28,.9);
+
+  /* Pearl-ivory dossier surfaces */
+  --sp-paper:#f3efe6;
+  --sp-paper-hi:#faf8f3;
+  --sp-paper-ink:#0d1520;
+  --sp-paper-soft:#485768;
+
+  /* Radiant accents (color-blind safe teal-cyan vs crimson + gold) */
+  --sp-cyan:#2ce5d8;
+  --sp-cyan-deep:#0a7e88;
+  --sp-cyan-glow:rgba(44,229,216,.28);
+  --sp-crimson:#ff4655;
+  --sp-crimson-hi:#ff5e6c;
+  --sp-crimson-deep:#c92032;
+  --sp-crimson-glow:rgba(255,70,85,.3);
+  --sp-gold:#f6c852;
+  --sp-gold-glow:rgba(246,200,82,.28);
+
+  /* Inks & hairlines */
+  --sp-ink:#f1ede4;
+  --sp-mid:#bec8d4;
+  --sp-dim:#8b9bad;
+  --sp-line:rgba(241,237,228,.13);
+  --sp-line-hi:rgba(241,237,228,.26);
+
+  /* Geometric chamfer shapes */
+  --cut-xs:polygon(0 0,calc(100% - 5px) 0,100% 5px,100% 100%,0 100%);
+  --cut-sm:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,0 100%);
+  --cut-md:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,9px 100%,0 calc(100% - 9px));
+  --cut-cta:polygon(0 0,calc(100% - 11px) 0,100% 11px,100% 100%,11px 100%,0 calc(100% - 11px));
+  --cut-wing-l:polygon(0 0,calc(100% - 14px) 0,100% 100%,0 100%);
+  --cut-wing-r:polygon(14px 0,100% 0,100% 100%,0 100%);
+  --cut-center:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px));
+}

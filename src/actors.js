@@ -113,9 +113,20 @@ export class Actor {
     this.model = clone(body.scene)
     this.contact = getContactShadow()
     this.root.add(this.contact, this.model)
-    const team = new THREE.MeshStandardMaterial({ color, roughness: .48, metalness: .1, vertexColors: true }), shiny = new THREE.MeshStandardMaterial({ color, roughness: .42, metalness: .1 })
+    const addRim = (mat, rimCol) => {
+      mat.onBeforeCompile = s => {
+        s.uniforms.uRim = { value: rimCol }
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRim * pow(1. - saturate(dot(normalize(normal), normalize(vViewPosition))), 3.) * .55;')
+      }
+      mat.customProgramCacheKey = () => 'heroRim'
+      return mat
+    }
+    const rimCol = color.clone().multiplyScalar(.6)
+    const team = addRim(new THREE.MeshStandardMaterial({ color, roughness: .48, metalness: .1, vertexColors: true }), rimCol), shiny = addRim(new THREE.MeshStandardMaterial({ color, roughness: .42, metalness: .1 }), rimCol)
     this.glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: 5 })
-    const paint = new THREE.MeshStandardMaterial({ roughness: .8, vertexColors: true }), metal = new THREE.MeshStandardMaterial({ roughness: .4, metalness: .55, vertexColors: true }), gear = new THREE.MeshStandardMaterial({ color: 0x1d2126, roughness: .5, metalness: .3 })
+    const paint = addRim(new THREE.MeshStandardMaterial({ roughness: .8, vertexColors: true }), rimCol), metal = addRim(new THREE.MeshStandardMaterial({ roughness: .4, metalness: .55, vertexColors: true }), rimCol), gear = new THREE.MeshStandardMaterial({ color: 0x1d2126, roughness: .5, metalness: .3 })
     const dress = o => {
       if (!o.isMesh) return
       const pick = m => ({ Paint: paint, Metal: metal, MetalDark: gear, Team: team, Glow: this.glow })[m.name.replace(/[._]\d+$/, '')] || paint

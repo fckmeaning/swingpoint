@@ -32,20 +32,45 @@ def test_people_walk_around_walls_and_see_their_targets(rounds):
 def test_drawn_walls_match_the_walls_people_avoid():
     # From the published files alone: heights of the 3D map against positions in the 3D replays.
     ids = json.loads((demo.ROOT/'rounds/index.json').read_bytes())
+    tactics = json.loads((demo.ROOT/'tactics.json').read_bytes())
+    check_ids = list(dict.fromkeys(ids[::9] + [row['round'] for row in tactics]))
     maps = {}
-    for key in ids[::9]:
+    for key in check_ids:
         r = json.loads((demo.ROOT/'rounds'/f'{key}.json').read_bytes())
         if r['map'] not in maps:
             info = json.loads((demo.ROOT/f"{r['map']}.mesh.json").read_bytes())['tops']
-            maps[r['map']] = np.frombuffer((demo.ROOT/f"{r['map']}.tops.bin").read_bytes(),np.uint8).reshape(info['rows'],info['cols'])
-        tops = maps[r['map']]
+            maps[r['map']] = (info, np.frombuffer((demo.ROOT/f"{r['map']}.tops.bin").read_bytes(),np.uint8).reshape(info['rows'],info['cols']))
+        info, tops = maps[r['map']]
+        half = info['cols'] / 2
         plan = np.asarray(Image.open(demo.ROOT/f"{r['map']}.plan.png").convert('RGB')).astype(int)
+        px = plan.shape[0] / info['cols']
         for track in r['tracks'].values():
             for a,b in zip(track,track[1:]):
                 for u in (0,.5):
                     x,z = a[1]+(b[1]-a[1])*u, a[3]+(b[3]-a[3])*u
-                    assert tops[int(np.floor(40-z)),int(np.floor(x+40))]==0
-                    assert plan[int((z+40)*6),int((x+40)*6)].sum()>200
+                    assert tops[int(np.floor(half-z)),int(np.floor(x+half))]==0
+                    assert plan[int((z+half)*px),int((x+half)*px)].sum()>200
+    assert set(maps) == set(exhibit.BOXES)
+
+
+def test_all_ten_arenas_pass_pathfinding_and_sightlines():
+    rng = random.Random(17)
+    seen = []
+    for name in exhibit.BOXES:
+        assert len(exhibit.BOXES[name]) == len(exhibit.HEIGHTS[name])
+        land = exhibit.ground(name)
+        for n in range(1, 5):
+            r, tracks = exhibit.play(rng, f'check_{name}', n, '79', str(80 + n % 5), name, ('full', 'full'))
+            for t in tracks.values():
+                for a, b in zip(t, t[1:]):
+                    far = np.hypot(a[1] - b[1], a[3] - b[3])
+                    assert b[0] >= a[0] and far <= 7 * (b[0] - a[0]) + .4
+                    for u in np.linspace(0, 1, 1 + int(far * 4)):
+                        assert land.free((-(a[3] + (b[3] - a[3]) * u), a[1] + (b[1] - a[1]) * u), 0)
+            for e in r['events']:
+                if e['kind'] == 'kill':
+                    seen.append(land.clear([v / 100 for v in e['apos']], [v / 100 for v in e['bpos']], .1))
+    assert np.mean(seen) > .98
 
 
 def test_people_do_what_the_spike_asks_for(rounds):
@@ -155,7 +180,7 @@ def test_transfer_keeps_the_old_team():
 
 
 def test_setup_counts_people_near_each_area():
-    people = np.array([[28,-16],[20,-20],[33,0],[28,16],[15,24]],float)
+    people = np.array([[37,-28],[30,-36],[49,0],[37,28],[22,40]],float)
     assert tactics.shape(people,np.array(exhibit.SITES,float))==[2,2]
 
 

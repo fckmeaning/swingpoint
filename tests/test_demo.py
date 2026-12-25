@@ -1,8 +1,10 @@
 import json
 import math
 from pathlib import Path
+import numpy as np
 from PIL import Image
 import demo
+import exhibit
 
 
 def alike(a, b):
@@ -82,6 +84,7 @@ def test_contract(tmp_path):
             matches = {r['sid'] for r in season['rounds'] if r['map']==arena and team in (r['att'],r['def'])}
             assert len(matches)>=6
     assert any(x[1]=='eco' and x[3]<.35 for r in season['rounds'] for x in r['rows'])
+    assert json.loads((tmp_path/'utility.json').read_bytes())['combos']
     index = json.loads((tmp_path/'matches/index.json').read_bytes())
     last = json.loads((tmp_path/'matches'/f"{index[-1]['id']}.json").read_bytes())
     assert last['known'] and any(r['low'][0]<=.25 for r in last['rounds'])
@@ -113,3 +116,35 @@ def test_contract(tmp_path):
         assert all(r['open'] for r in report['rounds'])
         for r in report['rounds']:
             assert r['open'] == (r['id'] in ids) == (tmp_path/'rounds'/f"{r['id']}.json").exists()
+    # All 10 tactical arenas: full 3D assets, multi-height tops, baked lightmap, floorplan, and playable showcase round.
+    tactics = json.loads((tmp_path/'tactics.json').read_bytes())
+    assert [row['id'] for row in tactics] == list(exhibit.BOXES) and len(tactics) == 10
+    for row in tactics:
+        name = row['id']
+        assert row['season'] == (name in demo.ARENAS)
+        for ext in ('mesh.json', 'mesh.bin', 'tops.bin', 'plan.png', 'light.png', 'sites.json'):
+            assert (tmp_path/f'{name}.{ext}').is_file()
+        mesh = json.loads((tmp_path/f'{name}.mesh.json').read_bytes())
+        assert mesh['size'] == [120, 120] and mesh['tops']['rows'] == 120 and mesh['tops']['cols'] == 120
+        assert mesh['tops']['step'] == 0.1 and mesh['tops']['low'] == 0
+        tops = np.frombuffer((tmp_path/f'{name}.tops.bin').read_bytes(), np.uint8)
+        heights = {round(int(v) * mesh['tops']['step'], 1) for v in np.unique(tops)}
+        assert 0.0 in heights and 4.5 in heights and 3.4 in heights and any(1.5 <= h <= 2.2 for h in heights)
+        light = np.asarray(Image.open(tmp_path/f'{name}.light.png').convert('RGB'))
+        assert light.shape[0] >= 80 and all(light[..., c].std() > 8 for c in range(3))
+        round_id = row['round']
+        if row['season']:
+            assert round_id in ids
+        else:
+            assert round_id == f'tactic_{name}' and round_id not in ids
+        showcase = json.loads((tmp_path/'rounds'/f'{round_id}.json').read_bytes())
+        assert showcase['map'] == name and showcase['home'] == season['home'] and showcase['demo'] is True
+        assert showcase['curve'][-1] == [showcase['end'], int(showcase['winner'] == showcase['att'])]
+        alive = set(showcase['players'])
+        for e in showcase['events']:
+            if 'actor' in e:
+                assert e['actor'] in alive
+            if e['kind'] == 'kill':
+                alive.remove(e['target'])
+            if 'cast' in e:
+                assert len(e['path']) >= 2 and e['path'][0] == e['cast'] and e['path'][-1] == e['to']

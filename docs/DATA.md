@@ -11,8 +11,9 @@ Run `python pipeline/demo.py` to regenerate demo/ (about 40 seconds; the seed is
 | rounds/index.json | string | ["demo0000_1"] |
 | rounds/*.json | series map round date patch teams att def winner how end model p0 clock curve players tracks events | curve = [[0,0.5]] |
 | round.json | series map round date patch teams att def winner how end model p0 clock curve players tracks events | tracks = {"790":[[0,-18,0,30]]} |
-| *.sites.json | pair | [[-18,-16],[18,-16]] |
-| *.mesh.json | buffers size table tops sun | size = [80,80] |
+| tactics.json | id name theme tagline archetype round season | id = "relay" |
+| *.sites.json | pair | [[-32,-24],[32,-24]] |
+| *.mesh.json | buffers size table tops sun | size = [120,120] |
 
 ## Season
 Team and player lookups map IDs to display names and [name,team]. what maps decision codes to [side,label]. price is a list of decision estimates (empty when unmeasured). maps keys are arena names with cx,cy centre, size [width,height], sites and openings (five positions per opening), spread (mean distance to nearest site). Feed pairs [x,y] become world [y-cy,height,cx-x].
@@ -60,7 +61,7 @@ Install requirements-dev.txt and run python pipeline/build.py. Without STL_DATA_
 Demo reports, replays, coach and headline include home (preferred team ID "79" throughout, even in matches without Ember). The headline team names the scouted opponent. Resolve its ID from teams for links. Demo ability paths include both endpoints. Run python pipeline/benchmark.py for a synthetic 20-round intake comparison. It checks that serial and worker-pool reports agree. This excludes model training, 3D reconstruction, HTTP and browser rendering.
 
 ### Demo coverage
-`pipeline/exhibit.py` plays out 54 matches between six fictional teams on Relay, Quarry and Spire. People walk around walls, need a clear line to shoot, trade, plant, rotate, retake and defuse against the clock. No winner is decided beforehand. Teams differ only by the habits and strengths listed in `STYLE`, and the season page and the brief have to find them again. The seed was picked so that the opening shows an opponent and a clear lesson; nothing was edited afterwards.
+`pipeline/exhibit.py` plays out 54 matches between six fictional teams on Relay, Quarry and Spire, plus seven additional standalone tactical arenas (Vault, Harbor, Foundry, Bastion, Viaduct, Archive and Outpost) with full 3D assets and one simulated showcase round each (`rounds/tactic_<map>.json`, listed alongside the three season maps in `tactics.json` and kept separate from the season replay index `rounds/index.json`). People walk around walls, need a clear line to shoot, trade, plant, rotate, retake and defuse against the clock. No winner is decided beforehand. Teams differ only by the habits and strengths listed in `STYLE`, and the season page and the brief have to find them again. The seed was picked so that the opening shows an opponent and a clear lesson; nothing was edited afterwards.
 
 The demo odds are a rule fitted to rounds between all six teams, by `python pipeline/exhibit.py`. It knows players alive, equipment, the clock, the spike and a running defuse, but not who plays. The same command prints how often each stated chance came true on rounds it was not fitted to. Every round of the demo opens in 3D. The demo files are about 20 MB together, and a page loads one round at a time.
 

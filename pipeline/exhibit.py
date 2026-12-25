@@ -7,23 +7,129 @@ Usage: python exhibit.py   refits the demo odds on rounds of the whole league an
 import random
 from math import exp, hypot, log
 
-SITES = [[16, -18], [16, 18]]
+HALF = 60
+SITES = [[24, -32], [24, 32]]
 AGENTS = ['jett', 'omen', 'sova', 'sage', 'cypher']
 NAMES = 'Flint Fuse Pyre Glow Ash Reef Foam Surf Wave Pearl Wing Gale Beam Loft Draft Pine Fern Moss Leaf Oak Dawn Beamlet Dusk Luna Nova Axis Flux Comet Ring Zenith'.split()
-CLOSE, SEEN = 5, 18  # metres
+CLOSE, SEEN = 7, 28  # metres
 EAGER, HOLD, STAY = 0, -.2, -.05  # readiness to plant, and what holding an area is worth before and after the plant
-FUSE, DEFUSE, PLANT, LIMIT, SPEED = 45, 7, 4, 100, 5.2
-EDGE = [(-40, -40, 40, -38), (-40, 38, 40, 40), (-40, -38, -38, 38), (38, -38, 40, 38)]
-# Walls and cover as x0, y0, x1, y1. Every lane keeps a doorway to its plant area.
+FUSE, DEFUSE, PLANT, LIMIT, SPEED = 45, 7, 4, 100, 5.4
+EDGE = [(-60, -60, 60, -57), (-60, 57, 60, 60), (-60, -57, -57, 57), (57, -57, 60, 57)]
+# Walls and cover as x0, y0, x1, y1 across a 120 x 120 m VALORANT-scale blueprint. Every lane keeps a doorway to its plant area.
 BOXES = dict(
-    relay=EDGE + [(-6, -34, 6, -26), (-6, -13, 6, -8), (-6, -3, 6, 5), (-6, 8, 6, 13), (-6, 27, 6, 34)] + [(x, z, x + 3, z + 5) for x, z in ((-31, -30), (-31, 8), (-13, -10), (-13, 28), (9, -30), (9, 9), (20, -13), (20, 11), (29, -30), (29, 25))],
-    quarry=EDGE + [(-8, -34, 8, -26), (-4, -13, 4, 4), (-8, 9, 8, 13), (-6, 26, 6, 32), (-33, -10, -26, 5), (27, -9, 34, 5), (-24, 27, -19, 34), (12, 27, 20, 31), (11, -13, 14, -9), (30, -31, 34, -25)],
-    spire=EDGE + [(-5, -34, 5, -27), (-5, -13, 5, -7), (-5, 7, 5, 13), (-5, 27, 5, 34)] + [(x, z, x + 5, z + 5) for x, z in ((-33, -29), (-33, -3), (-33, 24), (-17, -10), (-17, 6), (8, -3), (12, -31), (12, 27), (24, -10), (24, 6), (31, -29), (31, 25))])
+    relay=EDGE + [
+        (-57, -57, -38, -42), (-57, 42, -38, 57), (42, -57, 57, -45), (42, 45, 57, 57),
+        (-12, -57, -2, -42), (-12, 42, -2, 57), (-14, -22, 6, -15), (-14, 15, 6, 22),
+        (-6, -5, 6, 5), (24, -20, 38, -14), (24, 14, 38, 20),
+        (-35, -30, -30, -24), (-35, 24, -30, 30), (-18, -38, -14, -33), (-18, 33, -14, 38),
+        (14, -48, 20, -44), (14, 44, 20, 48), (16, -24, 20, -20), (16, 20, 20, 24),
+        (34, -49, 39, -44), (34, 44, 39, 49), (38, -4, 42, 4),
+    ],
+    quarry=EDGE + [
+        (-57, -57, -34, -44), (-57, 38, -40, 57), (36, -57, 57, -45), (44, 44, 57, 57),
+        (-12, -18, 8, 2), (-14, 14, 10, 21), (-12, -57, 4, -43), (26, -21, 41, -13),
+        (-8, 44, 12, 57), (28, 12, 42, 21), (-42, -18, -32, 4),
+        (-29, 25, -24, 32), (-16, -34, -12, -29), (14, -24, 19, -20), (16, 44, 24, 48),
+        (35, -49, 41, -43), (36, 44, 41, 49), (16, 20, 20, 24), (39, -5, 43, 5),
+    ],
+    spire=EDGE + [
+        (-57, -57, -40, -40), (-57, 40, -40, 57), (42, -57, 57, -44), (42, 44, 57, 57),
+        (-16, -22, 8, -14), (-16, 14, 8, 22), (-10, -57, 2, -43), (-10, 43, 2, 57),
+        (26, -21, 41, -14), (26, 14, 41, 21),
+        (-37, -30, -31, -24), (-37, 24, -31, 30), (-37, -4, -31, 4),
+        (-8, -3, -3, 3), (12, -4, 17, 4), (15, -49, 21, -44), (15, 44, 21, 49),
+        (35, -48, 40, -43), (35, 43, 40, 48), (16, -24, 20, -20), (16, 20, 20, 24),
+    ],
+    vault=EDGE + [
+        (-57, -57, -36, -42), (-57, 42, -36, 57), (40, -57, 57, -44), (40, 44, 57, 57),
+        (-16, -57, -9, -42), (-16, -22, -9, -10), (-16, 10, -9, 22), (-16, 42, -9, 57),
+        (6, -21, 12, -10), (6, 10, 12, 21), (26, -21, 41, -13), (26, 13, 41, 21),
+        (-38, -24, -32, -12), (-38, 12, -32, 24),
+        (-3, -4, 2, 4), (14, -24, 18, -20), (14, 20, 18, 24), (14, -50, 22, -45),
+        (14, 45, 22, 50), (34, -49, 39, -44), (34, 44, 39, 49), (-44, -4, -39, 4),
+    ],
+    harbor=EDGE + [
+        (-57, -57, -39, -45), (-57, 45, -39, 57), (42, -57, 57, -45), (42, 45, 57, 57),
+        (-20, -13, 2, -7), (6, 7, 28, 13), (-18, -57, 0, -45), (-18, 45, 0, 57),
+        (14, -57, 30, -47), (14, 47, 30, 57), (28, -21, 42, -14), (28, 14, 42, 21),
+        (-44, -38, -32, -33), (-44, 33, -32, 38), (-42, -14, -32, -9), (-42, 9, -32, 14),
+        (-16, -24, -6, -20), (-16, 20, -6, 24), (-4, -2, 3, 3),
+        (14, -24, 21, -20), (14, 20, 21, 24), (35, -48, 40, -43), (35, 43, 40, 48),
+    ],
+    foundry=EDGE + [
+        (-57, -57, -38, -43), (-57, 43, -38, 57), (41, -57, 57, -45), (41, 45, 57, 57),
+        (-14, -20, -4, -7), (-14, 7, -4, 20), (4, -20, 14, -7), (4, 7, 14, 20),
+        (-20, -57, -12, -43), (10, -57, 18, -44), (-20, 43, -12, 57), (10, 44, 18, 57),
+        (28, -21, 41, -13), (28, 13, 41, 21),
+        (-38, -36, -32, -29), (-38, 29, -32, 36), (-36, -12, -30, -5), (-36, 5, -30, 12),
+        (15, -24, 20, -20), (15, 20, 20, 24), (34, -49, 40, -43), (34, 43, 40, 49),
+        (24, -49, 29, -44), (24, 44, 29, 49),
+    ],
+    bastion=EDGE + [
+        (-57, -57, -38, -46), (-57, 38, -36, 57), (42, -57, 57, -47), (38, 43, 57, 57),
+        (-14, -17, 2, -6), (-14, 7, -4, 19), (10, -14, 18, -4),
+        (28, -57, 42, -46), (26, -21, 41, -14), (-12, 43, 14, 57), (2, 12, 16, 21),
+        (27, 13, 42, 22), (-40, -24, -32, -12),
+        (-38, 14, -31, 24), (-30, -44, -24, -37), (-6, -48, 6, -42), (14, -24, 19, -20),
+        (18, -48, 24, -43), (19, 43, 27, 48), (34, 44, 38, 49), (38, -4, 43, 5),
+    ],
+    viaduct=EDGE + [
+        (-57, -57, -40, -43), (-57, 43, -40, 57), (41, -57, 57, -44), (41, 44, 57, 57),
+        (-40, -21, -28, -14), (-16, -21, 10, -14), (26, -21, 42, -14),
+        (-40, 14, -28, 21), (-16, 14, 10, 21), (26, 14, 42, 21),
+        (-12, -57, 2, -45), (-12, 45, 2, 57),
+        (-16, -3, -4, 3), (12, -3, 24, 3), (-38, -41, -32, -35), (-38, 35, -32, 41),
+        (-10, -42, -4, -36), (-10, 36, -4, 42), (16, -48, 22, -43), (16, 43, 22, 48),
+        (34, -48, 39, -43), (34, 43, 39, 48), (18, -21, 22, -17), (18, 17, 22, 21),
+    ],
+    archive=EDGE + [
+        (-57, -57, -38, -43), (-57, 43, -38, 57), (42, -57, 57, -45), (42, 45, 57, 57),
+        (-32, -57, -25, -42), (-32, 42, -25, 57), (-4, -57, 4, -43), (-4, 43, 4, 57),
+        (-16, -16, -8, -2), (-2, 2, 6, 16), (10, -16, 18, -4),
+        (27, -21, 42, -13), (27, 13, 42, 21),
+        (-43, -22, -37, -12), (-43, 12, -37, 22), (-16, -24, -10, -19), (-16, 19, -10, 24),
+        (14, -24, 19, -20), (14, 20, 19, 24), (24, -49, 31, -44), (24, 44, 31, 49),
+        (37, -48, 41, -43), (37, 43, 41, 48),
+    ],
+    outpost=EDGE + [
+        (-57, -57, -38, -43), (-57, 43, -38, 57), (41, -57, 57, -44), (41, 44, 57, 57),
+        (-9, -9, 9, 9), (-14, -4, -9, 4), (9, -4, 14, 4),
+        (-20, -57, -6, -44), (-20, 44, -6, 57), (26, -21, 41, -13), (26, 13, 41, 21),
+        (-40, -24, -32, -15), (-40, 15, -32, 24),
+        (-19, -23, -12, -17), (-19, 17, -12, 23), (4, -48, 12, -43), (4, 43, 12, 48),
+        (16, -24, 21, -20), (16, 20, 21, 24), (33, -49, 39, -43), (33, 43, 39, 49),
+        (-34, -40, -28, -34), (-34, 34, -28, 40),
+    ],
+)
+# Architectural heights (metres) parallel to BOXES: 4.5 m outer perimeter & corner wings, 3.4 m room walls, 1.5-2.2 m tactical cover.
+HEIGHTS = dict(
+    relay=[4.5]*8 + [3.4]*7 + [2.0, 2.0, 1.8, 1.8, 2.2, 2.2, 1.6, 1.6, 2.1, 2.1, 1.8],
+    quarry=[4.5]*8 + [3.4]*7 + [2.0, 1.7, 1.6, 2.2, 2.1, 1.9, 1.7, 2.0],
+    spire=[4.5]*8 + [3.4]*6 + [2.2, 2.2, 2.0, 1.8, 1.7, 2.1, 2.1, 2.2, 2.2, 1.6, 1.6],
+    vault=[4.5]*8 + [3.4]*10 + [1.6, 1.6, 1.6, 2.2, 2.2, 2.1, 2.1, 2.0],
+    harbor=[4.5]*8 + [3.4]*8 + [2.2, 2.2, 1.8, 1.8, 1.7, 1.7, 1.6, 1.8, 1.8, 2.2, 2.2],
+    foundry=[4.5]*8 + [3.4]*10 + [2.2, 2.2, 1.8, 1.8, 1.6, 1.6, 2.0, 2.0, 1.7, 1.7],
+    bastion=[4.5]*8 + [3.4]*9 + [2.1, 1.8, 2.2, 1.9, 1.8, 1.7, 2.1, 2.0],
+    viaduct=[4.5]*8 + [3.4]*8 + [1.5, 1.5, 2.2, 2.2, 2.0, 2.0, 1.6, 1.6, 2.2, 2.2, 1.7, 1.7],
+    archive=[4.5]*8 + [3.4]*9 + [2.1, 2.1, 2.0, 2.0, 1.7, 1.7, 2.2, 2.2, 1.6, 1.6],
+    outpost=[4.5]*8 + [3.4, 1.6, 1.6] + [3.4]*6 + [2.1, 2.1, 2.2, 2.2, 1.6, 1.6, 2.1, 2.1, 1.8, 1.8],
+)
 # Free rows behind and in front of the areas, where players can cross between the lanes, and the middle watch post.
-CROSS = dict(relay=(33, -17.5, (33, 0)), quarry=(21.5, -8, (21.5, 0)), spire=(36, -4, (36, 0)))
-ANCHORS = [(28, 16), (24, 23.5), (15.5, 24), (21, 17), (31, 20)]  # beside a plant area, mirrored for the other one
-HOLDS = [(7, 14), (10, 24), (17, 25), (3, 19), (13, 14)]          # attackers after the plant
-FAR_HOLDS = [(-3, 16), (-7, 21), (1, 24), (-10, 17), (-4, 23)]    # the same from range
+CROSS = dict(
+    relay=(49, -24, (49, 0)),
+    quarry=(48, -22, (48, 0)),
+    spire=(50, -25, (50, 0)),
+    vault=(49, -23, (49, 0)),
+    harbor=(49, -26, (49, 0)),
+    foundry=(49, -24, (49, 0)),
+    bastion=(49, -22, (49, 0)),
+    viaduct=(48, -23, (48, 0)),
+    archive=(50, -22, (50, 0)),
+    outpost=(49, -25, (49, 0)),
+)
+ANCHORS = [(37, 28), (33, 39), (22, 41), (29, 30), (41, 34)]  # beside a plant area, mirrored for the other one
+HOLDS = [(14, 27), (17, 40), (26, 42), (11, 34), (21, 26)]    # attackers after the plant
+FAR_HOLDS = [(0, 29), (-5, 36), (5, 41), (-8, 31), (1, 38)]   # the same from range
 PRICE = dict(classic=0, ghost=500, sheriff=800, spectre=1600, bulldog=2050, phantom=2900, vandal=2900, operator=4700)
 
 # area: how often the attack goes to plant area 1. fast, late: early or very late contact. group: walks out as one group, else spread over the map.
@@ -66,16 +172,46 @@ class Ground:
 
     def clear(self, p, q, gap=None):
         g = self.GAP if gap is None else gap
-        dx, dy = q[0] - p[0], q[1] - p[1]
+        px, py = p[0], p[1]
+        qx, qy = q[0], q[1]
+        dx, dy = qx - px, qy - py
+        minx, maxx = (px, qx) if px < qx else (qx, px)
+        miny, maxy = (py, qy) if py < qy else (qy, py)
+        adx, ady = abs(dx), abs(dy)
+        invx = 1.0 / dx if adx >= 1e-9 else 0.0
+        invy = 1.0 / dy if ady >= 1e-9 else 0.0
         for a, b, c, d in self.boxes:
-            lo, hi = 0., 1.
-            for o, v, u, w in ((p[0], dx, a - g, c + g), (p[1], dy, b - g, d + g)):
-                if abs(v) < 1e-9:
-                    if not u < o < w:
-                        hi = -1.
-                else:
-                    x, y = (u - o) / v, (w - o) / v
-                    lo, hi = max(lo, min(x, y)), min(hi, max(x, y))
+            u0, w0 = a - g, c + g
+            if w0 <= minx or u0 >= maxx:
+                continue
+            u1, w1 = b - g, d + g
+            if w1 <= miny or u1 >= maxy:
+                continue
+            lo, hi = 0.0, 1.0
+            if adx < 1e-9:
+                if not (u0 < px < w0):
+                    continue
+            else:
+                x0, x1 = (u0 - px) * invx, (w0 - px) * invx
+                if x0 > x1:
+                    x0, x1 = x1, x0
+                if x0 > lo:
+                    lo = x0
+                if x1 < hi:
+                    hi = x1
+                if hi - lo <= 1e-6:
+                    continue
+            if ady < 1e-9:
+                if not (u1 < py < w1):
+                    continue
+            else:
+                y0, y1 = (u1 - py) * invy, (w1 - py) * invy
+                if y0 > y1:
+                    y0, y1 = y1, y0
+                if y0 > lo:
+                    lo = y0
+                if y1 < hi:
+                    hi = y1
             if hi - lo > 1e-6:
                 return False
         return True
@@ -229,10 +365,10 @@ class Round:
     def free(self, p):
         return self.way[p][-1][0]
 
-    def spot(self, places, site, i, loose=.7):
+    def spot(self, places, site, i, loose=1.0):
         x, y = places[i % len(places)]
         j = lambda: self.rng.uniform(-loose, loose)
-        return x + j(), min(25.2, max(12.6, y + j())) * (1 if site else -1)
+        return x + j(), min(43.0, max(21.0, y + j())) * (1 if site else -1)
 
     # ----- events -----
     def event(self, t, kind, actor=None, target=None, **extra):
@@ -269,7 +405,7 @@ class Round:
         self.event(t, 'ability', p, ability=ability)
         e = self.events[-1]
         aim = (rng or self.rng).uniform(-.12, .12)
-        e.update(quality='ok', cast=[*e['apos'], 0], view=[side, aim, 0], land=[max(-36, min(35, x + side * ahead)), max(-26, min(26, y + aim * ahead))])
+        e.update(quality='ok', cast=[*e['apos'], 0], view=[side, aim, 0], land=[max(-54, min(53, x + side * ahead)), max(-46, min(46, y + aim * ahead))])
 
     # ----- fights -----
     def strength(self, side):
@@ -302,9 +438,9 @@ class Round:
         last = self.ready_at(t)
         def reach(p):
             x, y = self.at(p, last)
-            ways = [(x, y)] + [(x + r * c, y + r * s) for r in (1.5, 3, 4.5) for c, s in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7))]
+            ways = [(x, y)] + [(x + r * c, y + r * s) for r in (2.0, 4.0, 6.0) for c, s in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7))]
             return [q for q in ways if self.land.free(q, .5) and self.land.clear((x, y), q, .5)] or [(x, y)]
-        for _ in range(14):
+        for _ in range(20):
             a, d = self.pick(attackers, first), self.pick(defenders, first)
             A, D = reach(a), reach(d)
             near = sorted((hypot(p[0] - A[0][0], p[1] - A[0][1]) + hypot(q[0] - D[0][0], q[1] - D[0][1]), p, q) for p in A for q in D)
@@ -355,20 +491,20 @@ class Round:
 
         # attackers walk out of the start, spread over the lane and wait outside the area
         for i, p in enumerate(self.A):
-            x, y = -35 + rng.uniform(-1.5, 1.5), 3.2 * (i - 2) + rng.uniform(-.8, .8)
+            x, y = -51 + rng.uniform(-2.0, 2.0), 4.0 * (i - 2) + rng.uniform(-1.0, 1.0)
             self.way[p] = [(0, x, y)]
             lane = lanes[p]
-            slot = (19 + (i - 2) * (1.6 if tight else 2.6) + rng.uniform(-.8, .8)) * lane if lane else rng.uniform(-2.5, 2.5)
-            wait = -15 if not lane else -9 if lane != sign else (-3 if pace == 'fast' else -12) - (0 if tight else [0, 5, 3, 9, 7][i])
-            t = self.go(p, rng.uniform(.2, 1.4), [(-33.5, slot * .8), (-27, slot), (wait + rng.uniform(-1, 1), slot)], face=1)
-            edge = [(5, 21), (-1, 15), (1, 24), (-4, 19), (-7, 14.5)][i]
+            slot = (33.5 + (i - 2) * (1.5 if tight else 2.8) + rng.uniform(-.8, .8)) * lane if lane else rng.uniform(-3.5, 3.5)
+            wait = -20 if not lane else -14 if lane != sign else (-11 if pace == 'fast' else -15) - (0 if tight else [0, 3, 2, 10, 8][i])
+            t = self.go(p, rng.uniform(.2, 1.4), [(-46, slot * .8), (-36, slot), (wait + rng.uniform(-1.5, 1.5), slot)], face=1)
+            edge = [(10, 35), (4, 27), (6, 40), (0, 33), (-4, 28)][i]
             if p in movers:
-                walk = self.land.path(self.at(p, t), self.land.snap((-14, 18 * sign)))
-                far = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip([self.at(p, t)] + walk, walk)) + 16
-                self.go(p, max(t + .2, contact - far / SPEED + rng.uniform(-1, 3)), [walk[-1], (edge[0] + rng.uniform(-1, 1), (edge[1] + rng.uniform(-.8, .8)) * sign)], face=1)
+                walk = self.land.path(self.at(p, t), self.land.snap((-20, 32 * sign)))
+                far = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip([self.at(p, t)] + walk, walk)) + 24
+                self.go(p, max(t + .2, contact - far / SPEED + rng.uniform(-1, 3)), [walk[-1], (edge[0] + rng.uniform(-1.2, 1.2), (edge[1] + rng.uniform(-1.0, 1.0)) * sign)], face=1)
             elif p not in lurkers:
-                leave = max(t + .2, contact - (hypot(edge[0] - wait, 3) / SPEED + rng.uniform(.3, 1.6)))
-                self.go(p, leave, [(edge[0] + rng.uniform(-1, 1), (edge[1] + rng.uniform(-.8, .8)) * sign)], face=1)
+                leave = max(t + .2, contact - (hypot(edge[0] - wait, 4) / SPEED + rng.uniform(.3, 1.6)))
+                self.go(p, leave, [(edge[0] + rng.uniform(-1.2, 1.2), (edge[1] + rng.uniform(-1.0, 1.0)) * sign)], face=1)
 
         # defenders take their usual spread
         one, two = rng.choices([s[:2] for s in sd['splits']], [s[2] for s in sd['splits']])[0]
@@ -380,20 +516,20 @@ class Round:
         turns = [0] * one + [1] * two
         rng.shuffle(turns)
         for i, p in enumerate(self.D):
-            self.way[p] = [(0, 36.3 + rng.uniform(-.6, .6), 2.4 * (i - 2))]
+            self.way[p] = [(0, 52.5 + rng.uniform(-.8, .8), 3.0 * (i - 2))]
         for p in order:
             s = turns.pop() if turns else None
             post[p] = s
             if s is not None and one * two == 0:
                 busy[s] %= 4
             if s is None:
-                y = rng.uniform(-3, 3)
-                route = [(middle[0], y)] if back > 30 else [(36, 10 * (1 if y > 0 else -1)), (middle[0], 10 * (1 if y > 0 else -1)), (middle[0], y)]
+                y = rng.uniform(-4.5, 4.5)
+                route = [(middle[0], y)] if back > 44 else [(51, 16 * (1 if y > 0 else -1)), (middle[0], 16 * (1 if y > 0 else -1)), (middle[0], y)]
             else:
                 k = 4 if 'operator' in self.players[p]['items'] else busy[s]
                 busy[s] += k != 4
                 q = self.spot(ANCHORS, s, k)
-                route = [(36, q[1] * .8), q]
+                route = [(50, q[1] * .84), q]
             self.go(p, rng.uniform(.2, 1), route, face=-1)
 
         # abilities before contact, from the places each team likes
@@ -401,49 +537,49 @@ class Round:
         plan = []
         gap = lambda dry: rng.uniform(8.6, 11) if dry else rng.uniform(1.5, 5)
         main = [p for p in self.A if p not in lurkers]
-        for p, ability, odds, ahead in ((self.A[2], 'recon-bolt', .62, 24), (self.A[1], 'dark-cover', .7, 20), (self.A[1], 'paranoia', .22, 22), (self.A[0], 'cloudburst', .2, 14)):
+        for p, ability, odds, ahead in ((self.A[2], 'recon-bolt', .62, 32), (self.A[1], 'dark-cover', .7, 26), (self.A[1], 'paranoia', .22, 28), (self.A[0], 'cloudburst', .2, 18)):
             if p in main and rng.random() < odds:
                 plan.append((contact - gap(dry_a), p, ability, ahead))
-        for p, ability, odds, ahead in ((self.D[3], 'slow-orb', .62, 16), (self.D[2], 'recon-bolt', .6, 24), (self.D[1], 'dark-cover', .55, 16)):
+        for p, ability, odds, ahead in ((self.D[3], 'slow-orb', .62, 22), (self.D[2], 'recon-bolt', .6, 32), (self.D[1], 'dark-cover', .55, 22)):
             if post[p] != 1 - site and rng.random() < odds:
                 plan.append((contact - gap(dry_d), p, ability, ahead))
         # Every team has a scouting cast it likes to repeat early, from the usual waiting spot.
-        early = rng.uniform(10.5, 15.5)
+        early = rng.uniform(15.2, 18.2)
         if early < contact - 2 and self.A[2] not in lurkers and rng.random() < .6:
-            plan = [x for x in plan if x[1] != self.A[2]] + [(early, self.A[2], 'recon-bolt', 24)]
+            plan = [x for x in plan if x[1] != self.A[2]] + [(early, self.A[2], 'recon-bolt', 32)]
         if post[self.D[4]] is not None and rng.random() < .7:
-            plan.append((rng.uniform(8.2, 9.8), self.D[4], 'trapwire', 5))
+            plan.append((rng.uniform(11.2, 12.8), self.D[4], 'trapwire', 7))
         if not dry_a and not any(p in self.A for _, p, *_ in plan):
-            plan.append((contact - gap(False), main[-1 if main[-1] != self.A[0] else 0], {'0': 'cloudburst', '1': 'dark-cover', '2': 'recon-bolt', '3': 'slow-orb', '4': 'cyber-cage'}[main[-1][-1]], 18))
+            plan.append((contact - gap(False), main[-1 if main[-1] != self.A[0] else 0], {'0': 'cloudburst', '1': 'dark-cover', '2': 'recon-bolt', '3': 'slow-orb', '4': 'cyber-cage'}[main[-1][-1]], 24))
         # Some teams have a set opener: the scouting cast, then a smoke from the next spot seconds later.
         own, mine = random.Random(f'{self.teams}{contact}'), []
-        if contact > 13.5 and self.A[1] in main and self.A[2] in main and own.random() < sa.get('pair', 0):
-            scout = early if any(t == early for t, *_ in plan) else own.uniform(9, 11.5)
+        if contact > 18.5 and self.A[1] in main and self.A[2] in main and own.random() < sa.get('pair', 0):
+            scout = early if any(t == early for t, *_ in plan) else own.uniform(15.2, 17.6)
             if scout != early:
-                mine.append((scout, self.A[2], 'recon-bolt', 24))
-            mine.append((scout + own.uniform(1.4, 3.4), self.A[1], 'dark-cover', 20))
+                mine.append((scout, self.A[2], 'recon-bolt', 32))
+            mine.append((scout + own.uniform(1.4, 3.0), self.A[1], 'dark-cover', 26))
         # A dash towards the fight reveals and blocks nothing. The utility study needs some to compare every other ability with.
         if self.A[0] in main and own.random() < .55:
-            mine.append((contact - own.uniform(.8, 3.5), self.A[0], 'tailwind', 8))
+            mine.append((contact - own.uniform(.8, 3.5), self.A[0], 'tailwind', 11))
         for t, p, ability, ahead in sorted(plan + mine):
             if t > 4:
                 self.cast(t, p, ability, ahead, own if (t, p, ability, ahead) in mine else None)
 
         def ready(ids, t):  # those who have stopped walking near the area
-            return [p for p in ids if self.free(p) <= t + .4 and self.at(p, t)[1] * sign > 9]
+            return [p for p in ids if self.free(p) <= t + .4 and self.at(p, t)[1] * sign > 17]
 
         def rotate(t):  # the rest of the defence comes over behind the areas; lurkers follow in front
             for p in self.D:
                 if post[p] != site:
                     y = self.at(p, t)[1]
                     q = self.spot(ANCHORS, site, rng.randrange(5))
-                    route = ([] if abs(y) < 6 else [(back, y * .8)]) + [(back, 14 * sign), q]
+                    route = ([] if abs(y) < 10 else [(back, y * .82)]) + [(back, 26 * sign), q]
                     self.go(p, t + rng.uniform(.8, 3), route, face=-1)
                     post[p] = site
             for p in sorted(lurkers):  # in a fixed order, so that a seed gives the same season every time
                 if p in self.A:
                     y = self.at(p, t)[1]
-                    self.go(p, t + rng.uniform(1, 5), [(cross, y), (cross, 17 * sign), (rng.uniform(-3, 2), rng.uniform(14, 23) * sign)], face=1)
+                    self.go(p, t + rng.uniform(1, 5), [(cross, y), (cross, 31 * sign), (rng.uniform(-2, 5), rng.uniform(24, 38) * sign)], face=1)
                 lurkers.discard(p)
 
         t, first = contact, True
@@ -470,7 +606,7 @@ class Round:
                 lead = len(here) - len(there)
                 if rng.random() < max(.03, min(.95, EAGER + .2 * lead)) and t + 9 < LIMIT:
                     carrier = min(here, key=lambda p: (p[-1] in '04', p))
-                    begin = self.go(carrier, t + rng.uniform(.6, 2.2), [(16 + rng.uniform(-2.5, 2.5), (18 + rng.uniform(-2.5, 2.5)) * sign)], face=1)
+                    begin = self.go(carrier, t + rng.uniform(.6, 2.2), [(24 + rng.uniform(-3.0, 3.0), (32 + rng.uniform(-3.0, 3.0)) * sign)], face=1)
                     for i, p in enumerate(q for q in self.A if q != carrier and q not in lurkers):
                         if light and i:  # cover from outside
                             self.go(p, max(t + .5, self.free(p)), [self.spot(FAR_HOLDS, site, i)], face=1)
@@ -516,15 +652,15 @@ class Round:
     def push(self, t, sign, here, there, site):
         """With one side gone from the area, the other closes in."""
         for i, p in enumerate(self.A):
-            if self.free(p) < t - 1 and self.at(p, t)[0] < 4:
-                self.go(p, t, [self.spot(self.holds, site, i)], 3.4, face=1)
+            if self.free(p) < t - 1 and self.at(p, t)[0] < 10:
+                self.go(p, t, [self.spot(self.holds, site, i)], 3.8, face=1)
 
     def cover(self, p, t, seen_from, sign):
         """A near place behind the area that the planter cannot see."""
         x, y = self.at(p, t)
-        spots = [(self.rng.uniform(24, 37), self.rng.uniform(3, 26) * sign) for _ in range(60)]
+        spots = [(self.rng.uniform(33, 53), self.rng.uniform(5, 44) * sign) for _ in range(70)]
         good = [q for q in spots if self.land.free(q) and not self.land.clear(q, seen_from, -.7)]  # with room to spare at the corner
-        return min(good or [(37, 3 * sign)], key=lambda q: hypot(q[0] - x, q[1] - y) + (9 if hypot(q[0] - seen_from[0], q[1] - seen_from[1]) < 8 else 0))
+        return min(good or [(53, 5 * sign)], key=lambda q: hypot(q[0] - x, q[1] - y) + (12 if hypot(q[0] - seen_from[0], q[1] - seen_from[1]) < 12 else 0))
 
     def ignored(self, planter, begin, down):
         """A living defender who watches most of a plant from close by and does nothing."""
@@ -542,11 +678,11 @@ class Round:
         give_up = len(self.D) <= len(self.A) - 2 and rng.random() < .45
         solo = len(self.D) > 1 and self.A and not give_up and rng.random() < self.style[1]['solo']
         if solo:  # one goes straight in while the others are still on their way
-            lead = min(self.D, key=lambda p: hypot(self.at(p, t)[0] - 16, self.at(p, t)[1] - 18 * sign))
+            lead = min(self.D, key=lambda p: hypot(self.at(p, t)[0] - 24, self.at(p, t)[1] - 32 * sign))
             for p in self.D:
                 if p != lead:
-                    self.go(p, t + .2, [(35.5, rng.uniform(-4, 4))], face=-1)
-            self.go(lead, t + .2, [(27 + rng.uniform(-2, 2), rng.uniform(15, 23) * sign)], face=-1)
+                    self.go(p, t + .2, [(51.0, rng.uniform(-6, 6))], face=-1)
+            self.go(lead, t + .2, [(38 + rng.uniform(-3, 3), rng.uniform(25, 38) * sign)], face=-1)
             t, *_ = self.duel(t + rng.uniform(3.2, 5.5), self.A[:], [lead])
             if not self.D or not self.A:
                 give_up = False
@@ -554,10 +690,10 @@ class Round:
         clear = not give_up and self.D and rng.random() < .68
         for i, p in enumerate(self.D):  # closer to the spike, together
             if self.free(p) < t + 3:
-                self.go(p, max(t - 2.5, self.free(p)), [(26 + rng.uniform(-2.5, 3), rng.uniform(13, 24) * sign)], 3.6, face=-1)
+                self.go(p, max(t - 2.5, self.free(p)), [(36 + rng.uniform(-3.0, 4.0), rng.uniform(23, 40) * sign)], 4.0, face=-1)
         if clear:  # clear the way with an ability
             p = min(self.D, key=lambda q: (q[-1] not in '123', self.free(q)))
-            self.cast(max(t - rng.uniform(1, 3), plant + 1), p, {'1': 'paranoia', '2': 'recon-bolt', '3': 'slow-orb'}.get(p[-1], 'cyber-cage' if p[-1] == '4' else 'cloudburst'), 16)
+            self.cast(max(t - rng.uniform(1, 3), plant + 1), p, {'1': 'paranoia', '2': 'recon-bolt', '3': 'slow-orb'}.get(p[-1], 'cyber-cage' if p[-1] == '4' else 'cloudburst'), 22)
         spike = self.spike
         while True:
             left, need = plant + FUSE - t, Odds.need(self.now)
@@ -566,11 +702,11 @@ class Round:
             if not self.A:  # nobody left to stop them: the closest one runs to the spike at once
                 t = min(t, self.events[-1]['t'] + self.rng.uniform(.4, 1))
                 left, give_up = plant + FUSE - t, False
-            near = self.D[:] if not self.A else [p for p in self.D if self.at(p, t)[1] * sign > 9 and self.free(p) <= t + 3]
+            near = self.D[:] if not self.A else [p for p in self.D if self.at(p, t)[1] * sign > 17 and self.free(p) <= t + 3]
             if give_up or left < need + 1.5:
                 for p in self.D:  # save the guns
                     if self.free(p) < t + 3:
-                        self.go(p, max(t, self.free(p)), [(36, self.at(p, t)[1] * .9)], face=1)
+                        self.go(p, max(t, self.free(p)), [(52, self.at(p, t)[1] * .9)], face=1)
                 return self.finish(plant + FUSE, 'bombExploded', True)
             ahead = len(self.D) > len(self.A)
             hurry = ahead and left < need + 9  # more people and little time: somebody has to try

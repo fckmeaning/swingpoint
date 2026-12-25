@@ -9,7 +9,7 @@ import { portraits } from './portraits.js'
 import { makeHud } from './hud.js'
 import { makeScout } from './scout.js'
 import { makeDraw } from './draw.js'
-import { isBeat } from './util.js'
+import { isBeat, nice } from './util.js'
 
 const $ = s => document.querySelector(s)
 const breathe = () => new Promise(f => setTimeout(f)) // between heavy steps, so links and buttons keep answering
@@ -25,28 +25,53 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.NoToneMapping
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x202c2e)
+  scene.background = new THREE.Color(0x0f1923)
   const camera = new THREE.PerspectiveCamera(38, 1, 1, 600)
 
   const heroes = cast(R.players)
   let share = 0; THREE.DefaultLoadingManager.onProgress = (_, done, all) => { share = Math.max(share, done / all); progress(`Loading the 3D round, ${done} of ${all} files`, share) }
   const [world, bodies, sky] = await Promise.all([loadWorld(R.map, renderer), loadBodies(Object.values(heroes)), new HDRLoader().loadAsync('/tex/sky.hdr')])
   progress('Placing the players', 1); await breathe()
+  if (world.biome?.bg != null) scene.background.setHex(world.biome.bg)
   sky.mapping = THREE.EquirectangularReflectionMapping
   scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(sky).texture
   scene.environmentIntensity = 1.5
   sky.dispose()
   scene.add(world.group)
-  const sun = new THREE.DirectionalLight(0xffd9a3, 7.5)
+  const B = world.biome
+  const mapSpan = Math.max(world.spec.size?.[0] ?? 80, world.spec.size?.[1] ?? 80)
+  const mapScale = THREE.MathUtils.clamp(mapSpan / 80, 1, 1.6)
+  scene.fog = new THREE.Fog(scene.background.getHex(), mapSpan * 1.6, mapSpan * 4.2)
+  const sun = new THREE.DirectionalLight(B?.sunColor ?? 0xffd9a3, B?.sunIntensity ?? 7.5)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 120 })
-  sun.shadow.bias = -.0006; sun.shadow.normalBias = .03
+  sun.shadow.mapSize.set(3072, 3072)
+  const shadowNearHalf = Math.round(28 * Math.min(1.3, mapScale))
+  const shadowWideHalf = Math.round(mapSpan * 0.58)
+  Object.assign(sun.shadow.camera, { left: -shadowNearHalf, right: shadowNearHalf, top: shadowNearHalf, bottom: -shadowNearHalf, near: 1, far: Math.round(140 * mapScale) })
+  sun.shadow.bias = -.0006; sun.shadow.normalBias = .04; sun.shadow.radius = 3
   scene.add(sun, sun.target)
+  let shadowHalf = shadowNearHalf
+  const setShadowSpan = h => {
+    if (shadowHalf === h) return
+    shadowHalf = h
+    Object.assign(sun.shadow.camera, { left: -h, right: h, top: h, bottom: -h })
+    sun.shadow.camera.updateProjectionMatrix()
+  }
+  // Opposing cool rim/fill light + studio hemisphere + localized site-pool accents (site pools auto-disable in light iGPU mode).
+  const rimLight = new THREE.DirectionalLight(B?.rimLightColor ?? 0x72b4d8, B?.rimLightIntensity ?? 1.8)
+  rimLight.position.set(-world.sun.x * 65 * mapScale, 38 * mapScale, -world.sun.z * 65 * mapScale)
+  const hemi = new THREE.HemisphereLight(B?.hemiSky ?? 0x8cb8d4, B?.hemiGround ?? 0x1e2224, .78)
+  scene.add(rimLight, hemi)
+  const siteLights = (world.sites ?? []).slice(0, 2).map(([sx, sy, sz]) => {
+    const pt = new THREE.PointLight(B?.siteLightColor ?? 0xffb878, 26 * Math.min(1.25, mapScale), 30 * mapScale, 1.6)
+    pt.position.set(sx, sy + 7.6 * Math.min(1.2, mapScale), sz)
+    scene.add(pt)
+    return pt
+  })
 
   const them = us === R.att ? R.def : R.att
-  const HEX = { [us]: '#2fd3e6', [them]: '#ff6a3d' }
-  const tone = { [us]: new THREE.Color(0x12a3b8), [them]: new THREE.Color(0xe2451a) }
+  const HEX = { [us]: '#2fd3e6', [them]: '#ff4655' }
+  const tone = { [us]: new THREE.Color(0x12a3b8), [them]: new THREE.Color(0xd92b3a) }
   const usAtt = us === R.att
   const actors = new Map(Object.entries(R.players).sort((a, b) => a[1].team.localeCompare(b[1].team)).map(([id, p]) =>
     [id, new Actor(bodies[heroes[id]], id, p, tone[p.team], R.tracks[id], R.events)]))
@@ -71,10 +96,37 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   const rings = pool(14, () => new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ ...additive, side: THREE.DoubleSide })))
   // Table tokens: a disc in the team colour with a pointer where the player looks, and a cross where one fell.
   const flat = pts => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))); return s }
-  const tokenGeo = (() => { const ring = new THREE.Shape().absarc(0, 0, .62, 0, Math.PI * 2), hole = new THREE.Path().absarc(0, 0, .46, 0, Math.PI * 2); ring.holes.push(hole); return new THREE.ShapeGeometry([ring, flat([[-.26, -.66], [.26, -.66], [0, -1.08]])], 28).rotateX(-Math.PI / 2).rotateY(0) })()
+  const tokenGeoDef = (() => { const ring = new THREE.Shape().absarc(0, 0, .62, 0, Math.PI * 2), hole = new THREE.Path().absarc(0, 0, .46, 0, Math.PI * 2); ring.holes.push(hole); return new THREE.ShapeGeometry([ring, flat([[-.26, -.66], [.26, -.66], [0, -1.08]])], 28).rotateX(-Math.PI / 2).rotateY(0) })()
+  const tokenGeoAtk = (() => {
+    const poly = (r, n) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2 + Math.PI / n; return [Math.cos(a) * r, Math.sin(a) * r] })
+    const ring = flat(poly(.62, 6)), hole = new THREE.Path(poly(.46, 6).reverse().map(([x, y]) => new THREE.Vector2(x, y))); ring.holes.push(hole)
+    return new THREE.ShapeGeometry([ring, flat([[-.26, -.66], [.26, -.66], [0, -1.08]])], 1).rotateX(-Math.PI / 2)
+  })()
   const crossGeo = (() => { const w = .11, L = .62, bar = a => flat([[-w, -L], [w, -L], [w, L], [-w, L]].map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)])); return new THREE.ShapeGeometry([bar(Math.PI / 4), bar(-Math.PI / 4)]).rotateX(-Math.PI / 2) })()
   const mark3 = (geo, color, opacity) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 })); m.visible = false; scene.add(m); return m }
-  const feet = [...actors.values()].map(a => mark3(tokenGeo, HEX[a.info.team], .95)), crosses = [...actors.values()].map(a => mark3(crossGeo, HEX[a.info.team], .8))
+  const feet = [...actors.values()].map(a => mark3(a.info.team === R.att ? tokenGeoAtk : tokenGeoDef, HEX[a.info.team], .95)), crosses = [...actors.values()].map(a => mark3(crossGeo, HEX[a.info.team], .8))
+  // Soft floor-hugging sight cones matching token pointer direction (+Z after rotateX(-PI/2) from -Y).
+  const coneTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128
+    const g = c.getContext('2d'), r = g.createRadialGradient(64, 128, 4, 64, 128, 124)
+    r.addColorStop(0, '#fff'); r.addColorStop(.55, '#666'); r.addColorStop(1, '#000')
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c)
+  })()
+  const coneGeo = (() => {
+    const s = new THREE.Shape(), R0 = 4.2, fov = 56 * Math.PI / 180, half = fov / 2, steps = 12
+    s.moveTo(0, 0)
+    for (let i = 0; i <= steps; i++) { const a = -half + fov * i / steps; s.lineTo(Math.sin(a) * R0, -Math.cos(a) * R0) }
+    s.closePath()
+    const g = new THREE.ShapeGeometry(s)
+    // Map radial distance into alphaMap UV (y=0 bottom=origin bright, y=1 top=edge dark after flipY=false? Wait CanvasTexture has flipY=true so canvas bottom y=128 is uv.y=0)
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2)
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); uv[i * 2] = .5 + x / (R0 * 2); uv[i * 2 + 1] = Math.min(1, Math.hypot(x, y) / R0) }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    return g.rotateX(-Math.PI / 2)
+  })()
+  const cones = [...actors.values()].map(a => { const m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: HEX[a.info.team], alphaMap: coneTex, transparent: true, opacity: .17, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -30 })); m.visible = false; scene.add(m); return m })
+  const swingHalo = new THREE.Mesh(new THREE.RingGeometry(.76, .94, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: .94, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -50 }))
+  swingHalo.visible = false; scene.add(swingHalo)
   const TRAIL = 36
   const trails = [...actors.values()].map(a => {
     const g = new THREE.BufferGeometry()
@@ -116,19 +168,46 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
 
   await breathe()
   const abilities = makeAbilities(scene, R, HEX)
-  const hud = makeHud({ R, casts: abilities.casts, faces: portraits(renderer, scene.environment, actors), us, them, usAtt, HEX, actors, beats, seek: t => { S.t = t; S.jump = true }, follow: id => S.mode === 'follow' && S.who === id ? show('director') : show('follow', id) })
   const END = R.end + 2.5
-  const S = { t: 0, play: true, mode: 'director', who: kills[0]?.actor ?? [...actors.keys()][0], jump: true, orbit: 0, zoom: 1, rate: 1, tilt: 0, intro }
+  const S = { t: 0, play: true, mode: 'director', who: kills[0]?.actor ?? [...actors.keys()][0], jump: true, orbit: 0, zoom: 1, rate: 1, speed: 1, tilt: 0, intro }
   if (q.has('t')) { S.t = THREE.MathUtils.clamp(+q.get('t') || 0, 0, END); S.play = q.has('round') }
   if (q.has('mode')) S.mode = q.get('mode')
   if (q.has('who')) S.who = Object.keys(R.players).find(id => R.players[id].name === q.get('who')) ?? S.who
+  const pickLiving = prefer => {
+    const cur = actors.get(prefer)
+    if (cur && !cur.dead) return prefer
+    const team = cur?.info.team
+    const list = [...actors.values()]
+    return list.find(a => !a.dead && a.info.team === team)?.id ?? list.find(a => !a.dead)?.id ?? prefer
+  }
+  const hud = makeHud({
+    R, casts: abilities.casts, faces: portraits(renderer, scene.environment, actors), us, them, usAtt, HEX, actors, beats,
+    seek: t => { S.t = t; S.jump = true },
+    follow: id => S.mode === 'pov' ? show('pov', id, true) : S.mode === 'follow' && S.who === id ? show('director') : show('follow', id),
+    pov: id => show('pov', id, true),
+  })
   const modes = [...document.querySelectorAll('#modes [data-m]')]
-  const mark = () => { for (const b of modes) { const on = b.dataset.m === S.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on) } hud.profile(S.mode === 'follow' ? S.who : null) }
-  const show = (mode, who = S.who) => { S.mode = mode; S.who = who; S.orbit = S.tilt = 0; S.zoom = 1; mark() }
+  const povHud = $('#pov-hud'), povName = $('#pov-name'), povMeta = $('#pov-meta')
+  const syncLens = () => {
+    const isPov = S.mode === 'pov' && !S.intro
+    const wantFov = isPov ? 74 : (innerWidth < innerHeight ? 58 : 38)
+    const wantNear = isPov ? 0.22 : 1
+    if (camera.fov !== wantFov || camera.near !== wantNear) {
+      camera.fov = wantFov; camera.near = wantNear; camera.updateProjectionMatrix()
+    }
+    setShadowSpan(S.mode === 'map' ? shadowWideHalf : shadowNearHalf)
+  }
+  const mark = () => { for (const b of modes) { const on = b.dataset.m === S.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on) } hud.profile(S.mode === 'follow' ? S.who : null); syncLens() }
+  const show = (mode, who = S.who, explicit = false) => {
+    const wasPov = S.mode === 'pov', target = mode === 'pov' && !explicit ? pickLiving(who) : who
+    S.mode = mode; S.who = target; S.orbit = S.tilt = 0; S.zoom = 1
+    if (mode === 'pov' || wasPov) S.cut = true
+    mark()
+  }
   for (const b of modes) b.onclick = () => show(b.dataset.m)
   const round = q.get('round') ?? R.id ?? `${R.series}_${R.round}`, ask = q.get('scout'), scout = makeScout({ scene, world, R, HEX, id: round, foe: R.teams[q.get('of')] ? q.get('of') : them, want: { what: ask, of: R.teams[q.get('of')] }, box: $('#habit'), calm })
-  const PANELS = [['#who', '#impact'], ['#habits', '#scout'], ['#pen', '#draw'], ['#info', '#about']]
-  const panel = want => { for (const [b, p] of PANELS) { const on = b === want && $(p).hidden; $(p).hidden = !on; $(b).classList.toggle('on', on || p === '#scout' && scout.state.on); $(b).setAttribute('aria-expanded', on) } hud.moved() }
+  const PANELS = [['#mapbtn', '#maps'], ['#who', '#impact'], ['#habits', '#scout'], ['#pen', '#draw'], ['#info', '#about']]
+  const panel = want => { for (const [b, p] of PANELS) { const on = b === want && $(p).hidden; $(p).hidden = !on; $(b).classList.toggle('on', on || p === '#scout' && scout.state.on); $(b).setAttribute('aria-expanded', on) } document.body.classList.toggle('panel-open', PANELS.some(([, p]) => !$(p).hidden)); hud.moved() }
   // The habits stay on the map when their panel is closed or another one opens; the button takes them off again.
   const habits = () => { const on = !scout.state.on; scout.set(on)?.then(() => hud.moved()); $('#habits').setAttribute('aria-pressed', on); if (on === $('#scout').hidden) panel('#habits'); else panel(null) }
   for (const [b] of PANELS) $(b).onclick = b === '#habits' ? habits : () => panel(b)
@@ -141,6 +220,10 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   $('#next').onclick = () => step(1); $('#prev').onclick = () => step(-1)
   const toggle = () => { if (S.t >= END) { S.t = 0; S.jump = true } S.play = !S.play; $('#play').textContent = S.play ? 'Pause' : 'Play' }
   $('#play').onclick = toggle
+  const SPEEDS = [.5, 1, 1.5, 2]
+  const setSpeed = v => { S.speed = v; const sb = $('#speed'); if (sb) { sb.textContent = v + '×'; sb.classList.toggle('on', v !== 1); sb.setAttribute('aria-pressed', v !== 1) } }
+  const stepSpeed = d => { const i = SPEEDS.indexOf(S.speed); setSpeed(SPEEDS[THREE.MathUtils.clamp((i < 0 ? 1 : i) + d, 0, SPEEDS.length - 1)]) }
+  if ($('#speed')) $('#speed').onclick = () => { const i = SPEEDS.indexOf(S.speed); setSpeed(SPEEDS[(i + 1) % SPEEDS.length]) }
   // Numbers pick players in the order of the faces at the top, as they do for a VALORANT observer.
   const order = [...$('#ta .men').children, ...$('#tb .men').children]
   addEventListener('keydown', e => {
@@ -151,7 +234,8 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     if (e.repeat) return
     if (e.key === 'Escape') { const open = PANELS.find(([, p]) => !$(p).hidden); if (open) { panel(null); $(open[0]).focus({ preventScroll: true }) } else if (S.mode !== 'director') show('director'); return }
     const k = e.key.toLowerCase()
-    if (k === 'a') show('director'); else if (k === 'm') show('map'); else if (k === 'i') panel('#who'); else if (k === 's') habits(); else if (k === 'd') panel('#pen'); else if (k === '?' || k === 'h') panel('#info')
+    if (k === 'a') show('director'); else if (k === 'm') show('map'); else if (k === 'v') show('pov'); else if (k === 't' && !$('#mapbtn')?.hidden) panel('#mapbtn'); else if (k === 'i') panel('#who'); else if (k === 's') habits(); else if (k === 'd') panel('#pen'); else if (k === '?' || k === 'h') panel('#info')
+    else if (e.key === '[') stepSpeed(-1); else if (e.key === ']') stepSpeed(1)
     else if (/^Digit\d$/.test(e.code) && !e.shiftKey) order[(+e.code[5] + 9) % 10]?.click()
   })
   // A mouse click leaves no focus behind, so the space bar keeps meaning play and pause.
@@ -185,10 +269,11 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     axes(yaw, pitch); let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, e = 0
     for (const p of points) { const x = p.dot(right), y = p.dot(upward); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); e += p.dot(back) / points.length }
     goalLook.copy(right).multiplyScalar((a + b) / 2).addScaledVector(upward, (c + d) / 2).addScaledVector(back, e)
-    const wide = S.mode === 'map', ty = tanV() * (wide ? .72 : S.intro && !free.side ? free.h : .56), tx = tanV() * camera.aspect * (wide ? .84 : S.intro && free.side ? free.w * .8 : innerWidth > 900 ? .62 : .8); let D = least
+    const wide = S.mode === 'map', ty = tanV() * (wide ? .60 : S.intro && !free.side ? free.h : .54), tx = tanV() * camera.aspect * (wide ? .80 : S.intro && free.side ? free.w * .8 : innerWidth > 900 ? .62 : .8); let D = least
     for (const p of points) { rel.subVectors(p, goalLook); D = Math.max(D, rel.dot(back) + Math.max(Math.abs(rel.dot(right)) / tx, Math.abs(rel.dot(upward)) / ty)) }
     if (S.intro) goalLook.addScaledVector(right, -D * tanV() * camera.aspect * free.x).addScaledVector(upward, -D * tanV() * free.y)
-    else if (innerHeight <= 600 && innerWidth >= 640) { if (!wide) goalLook.addScaledVector(right, -D * tanV() * camera.aspect * .36) } // a short window: the card stands on the left
+    else if (wide) goalLook.addScaledVector(upward, -D * tanV() * .08) // lift overview clear of the enlarged bottom telemetry dock
+    else if (innerHeight <= 600 && innerWidth >= 640) { goalLook.addScaledVector(right, -D * tanV() * camera.aspect * .36) } // a short window: the card stands on the left
     else if (innerWidth <= 800) goalLook.addScaledVector(upward, -D * tanV() * .2) // the moment card covers the bottom
     return D
   }
@@ -217,23 +302,43 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   function shot(t) {
     const b = beats.find(e => e.t > t - 1.6) ?? beats.at(-1), aim = (points, yaw, pitch, least) => { const y = yaw + S.orbit, p = THREE.MathUtils.clamp(pitch + S.tilt, .35, 1.5), D = frameOn(points, y, p, least); goalEye.copy(goalLook).addScaledVector(back, D * S.zoom) }
     let speed = 2.2, n = 0; const put = p => { if (n < 23) { heads[n++].copy(p); heads[n++].copy(p).y += 1.9 } }
-    if (S.mode === 'map') aim(corners, BASE, 1.12, 40)
+    if (S.mode === 'map') aim(corners, BASE, 1.12, 40 * mapScale)
+    else if (S.mode === 'pov' && !S.intro) {
+      const a = actors.get(S.who)
+      if (a && !a.dead) {
+        const yaw = a.yaw + S.orbit, pitch = THREE.MathUtils.clamp((a.pitch ?? 0) - S.tilt, -0.75, 0.75)
+        const cp = Math.cos(pitch), fx = Math.sin(yaw) * cp, fy = Math.sin(pitch), fz = Math.cos(yaw) * cp
+        goalEye.set(a.pos.x, a.pos.y + 1.58, a.pos.z)
+        goalLook.set(goalEye.x + fx * 12, goalEye.y + fy * 12, goalEye.z + fz * 12)
+        speed = 18
+      } else if (a) {
+        // Gentle over-body death cam looking toward killer or death spot
+        const fatal = kills.findLast(e => e.target === a.id && e.t <= t + 0.1)
+        const killer = fatal?.actor ? actors.get(fatal.actor) : null
+        const lookAt = killer && !killer.dead ? killer.pos : fatal?.apos ? V(fatal.apos, 0.9) : null
+        const yaw = lookAt ? Math.atan2(lookAt.x - a.pos.x, lookAt.z - a.pos.z) : a.yaw
+        goalEye.set(a.pos.x - Math.sin(yaw) * 2.2, a.pos.y + 1.65, a.pos.z - Math.cos(yaw) * 2.2)
+        if (lookAt) goalLook.set(lookAt.x, lookAt.y + 1.0, lookAt.z)
+        else goalLook.set(a.pos.x, a.pos.y + 0.6, a.pos.z)
+        speed = 8
+      }
+    }
     else if (S.mode === 'follow') { put(actors.get(S.who).pos); aim(heads.slice(0, n), BASE, .86, 17); speed = 4 }
     else if (b && b.t - t < 3.2 && (b.t - t < .25 || onSpot(b, V(b.bpos || b.apos)) || onSpot(b, V(b.apos || b.bpos)))) { aim(b.spots, b.cam.yaw, b.cam.pitch, 15); speed = 3 } // not before somebody is there
     else { // between duels: the people around whatever happens next, abilities included
       const next = acts.find(e => e.t > t - 1.6), p = next && V(next.bpos || next.apos || next.cast)
       if (p) { put(p); for (const a of actors.values()) if (!a.dead && (a.pos.distanceTo(p) < 15 || a.id === next.actor && a.pos.distanceTo(p) < 45)) put(a.pos) }
       else for (const a of actors.values()) if (!a.dead) put(a.pos)
-      if (n) aim(heads.slice(0, n), BASE, .98, 24); else aim(corners, BASE, 1.12, 40)
+      if (n) aim(heads.slice(0, n), BASE, .98, 24); else aim(corners, BASE, 1.12, 40 * mapScale)
     }
-    if (S.mode === 'director' && look.distanceTo(goalLook) > 34) S.cut = true // too far to fly: cut, as a broadcast does
+    if (S.mode === 'director' && look.distanceTo(goalLook) > 34 * mapScale) S.cut = true // too far to fly: cut, as a broadcast does
     return speed
   }
 
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType })
   composer.addPass(new RenderPass(scene, camera))
-  const bloom = new BloomEffect({ luminanceThreshold: 1.1, luminanceSmoothing: .25, mipmapBlur: true, intensity: .55, radius: .62 })
-  const grade = () => [new ToneMappingEffect({ mode: ToneMappingMode.AGX }), new HueSaturationEffect({ saturation: .18 }), new BrightnessContrastEffect({ contrast: .13, brightness: .01 }), new VignetteEffect({ offset: .28, darkness: .5 })]
+  const bloom = new BloomEffect({ luminanceThreshold: 1.02, luminanceSmoothing: .28, mipmapBlur: true, intensity: .60, radius: .58 })
+  const grade = () => [new ToneMappingEffect({ mode: ToneMappingMode.AGX }), new HueSaturationEffect({ saturation: .20 }), new BrightnessContrastEffect({ contrast: .15, brightness: 0 }), new VignetteEffect({ offset: .30, darkness: .48 })]
   const rich = new EffectPass(camera, bloom, ...grade()), plain = new EffectPass(camera, ...grade())
   composer.addPass(rich); composer.addPass(plain)
   const fine = new EffectPass(camera, new SMAAEffect()), quick = new EffectPass(camera, new FXAAEffect())
@@ -242,7 +347,8 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   let light = false
   function setLight(v) {
     light = v; rich.enabled = !v; plain.enabled = v; fine.enabled = !v; quick.enabled = v; fine.renderToScreen = !v; quick.renderToScreen = v
-    const n = v ? 1024 : 2048; sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null
+    for (const pt of siteLights) pt.visible = !v
+    const n = v ? 1024 : 3072; sun.shadow.mapSize.set(n, n); sun.shadow.radius = v ? 1 : 3; sun.shadow.map?.dispose(); sun.shadow.map = null
     renderer.shadowMap.type = v ? THREE.BasicShadowMap : THREE.PCFShadowMap
     scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true })
   }
@@ -253,7 +359,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     const w = innerWidth, h = innerHeight
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * scale)
     composer.setSize(w, h)
-    room(); camera.aspect = w / h; camera.fov = w < h ? 58 : 38; camera.updateProjectionMatrix()
+    room(); camera.aspect = w / h; syncLens(); camera.updateProjectionMatrix()
     hud.size(w, h)
   }
   addEventListener('resize', fit)
@@ -296,13 +402,14 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     else if (w > lastWave) { const e = beats[w], p = e.bpos || e.apos, up = e.d > 0 ? R.att : R.def
       world.wave(p[0], p[2], e.t, Math.min(1.6, .25 + Math.abs(e.d) * 3.4), new THREE.Color(HEX[up])); lastWave = w }
   }
-  function paths(t) {
+  function paths(t, povSelf = null) {
     const far = THREE.MathUtils.clamp(camera.position.distanceTo(look) * .022, 1, 3.4) // seen from high up the tokens grow, as counters on a map do
     const trailWidth = THREE.MathUtils.clamp(camera.position.distanceTo(look) * .0016, .016, .09)
     let i = 0
     for (const a of actors.values()) {
+      const hideSelf = a.id === povSelf && !a.dead
       const m = trails[i], g = m.geometry, p = g.attributes.position.array, c = g.attributes.color.array, until = a.dead ? t - a.since : t
-      m.visible = t - until < 2
+      m.visible = !hideSelf && t - until < 2
       if (m.visible) {
         for (let k = 0; k < TRAIL; k++) {
           const s = until - k * .16, T = a.track, j = Math.max(0, at(T, s)), A = T[j], B = T[Math.min(j + 1, T.length - 1)], f = B[0] > A[0] ? THREE.MathUtils.clamp((s - A[0]) / (B[0] - A[0]), 0, 1) : 0
@@ -313,8 +420,13 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
         }
         g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true
       }
-      const x = crosses[i], r = feet[i++]; r.visible = !a.dead; x.visible = a.dead; r.position.copy(a.pos); r.position.y += .05; r.rotation.y = a.yaw; x.position.copy(r.position); r.scale.setScalar(far); x.scale.setScalar(far)
+      const x = crosses[i], cn = cones[i], r = feet[i++]; r.visible = !a.dead && !hideSelf; x.visible = a.dead; r.position.copy(a.pos); r.position.y += .05; r.rotation.y = a.yaw; x.position.copy(r.position); r.scale.setScalar(far); x.scale.setScalar(far)
+      cn.visible = !a.dead && !hideSelf && S.mode !== 'map'; if (cn.visible) { cn.position.set(a.pos.x, a.pos.y + .04, a.pos.z); cn.rotation.y = a.yaw; cn.scale.set(a.operator ? .52 : 1, 1, a.operator ? 1.65 : 1) }
     }
+    const bw = at(beats.map(b => [b.t]), t), activeBeat = bw >= 0 && t - beats[bw].t <= 2.4 ? beats[bw] : null
+    const mover = activeBeat?.actor ? actors.get(activeBeat.actor) : null
+    swingHalo.visible = !!mover && !(mover.id === povSelf && !mover.dead)
+    if (swingHalo.visible) { swingHalo.position.set(mover.pos.x, mover.pos.y + .055, mover.pos.z); swingHalo.scale.setScalar(far * (calm.matches ? 1 : 1 + .07 * Math.sin(t * 6))) }
   }
 
   // ---- loop
@@ -330,21 +442,36 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
     const b = beats.find(e => Math.abs(e.t - S.t - .05) < .5 && Math.abs(e.d) > .1)
     const want = S.mode === 'director' && b ? .32 : 1
     S.rate += (want - S.rate) * Math.min(1, real * 9)
-    const dt = S.play ? real * S.rate : 0
+    const dt = S.play ? real * S.rate * S.speed : 0
     S.t = THREE.MathUtils.clamp((S.t || 0) + dt, 0, END) // a time from a link or a script may be anything
     if (S.intro && S.t >= END - .1) { S.t = S.from; S.jump = true }
     if (S.t >= END && S.play) { S.play = false; $('#play').textContent = 'Replay' }
     else if (!S.play && S.t < END && $('#play').textContent === 'Replay') $('#play').textContent = 'Play' // moved back from the end
     const t = S.t
-    for (const a of actors.values()) a.update(t, S.jump ? 9 : dt, a.pos.distanceToSquared(camera.position) < 900)
+    const povSelf = S.mode === 'pov' && !S.intro ? S.who : null
+    syncLens()
+    for (const a of actors.values()) a.update(t, S.jump ? 9 : dt, a.pos.distanceToSquared(camera.position) < 1600)
     view.setFromProjectionMatrix(mview.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    for (const a of actors.values()) { ball.center.copy(a.pos); ball.center.y += 1; a.root.visible = S.jump || view.intersectsSphere(ball) } // margin covers the shadow
+    for (const a of actors.values()) { ball.center.copy(a.pos); ball.center.y += 1; a.root.visible = !(a.id === povSelf && !a.dead) && (S.jump || view.intersectsSphere(ball)) } // margin covers the shadow
     const sp = shot(t), k = S.jump || S.cut || calm.matches && look.distanceTo(goalLook) > 2 ? 1 : 1 - Math.exp(-real * sp)
     S.cut = false; look.lerp(goalLook, k); eye.lerp(goalEye, k)
     camera.position.copy(eye); camera.lookAt(look)
-    sun.target.position.copy(look); sun.position.copy(look).addScaledVector(world.sun, 60); sun.target.updateMatrixWorld()
-    effects(t); abilities.draw(t, camera); paths(t); scout.draw(t, camera, THREE.MathUtils.clamp(camera.position.distanceTo(look) * .022, 1, 3.4)); world.time(t)
-    hud.draw(t, camera, S.mode === 'map')
+    if (povHud) {
+      const showPov = Boolean(povSelf && actors.has(povSelf))
+      povHud.hidden = !showPov
+      if (showPov) {
+        const a = actors.get(povSelf), p = a.info
+        povHud.style.setProperty('--c', HEX[p.team])
+        povHud.classList.toggle('dead', a.dead)
+        const nameTxt = p.name, metaTxt = a.dead ? 'ELIMINATED · Press 1–0 to switch' : `${nice(p.agent)} · ${p.items?.length ? nice(p.items[0]) : p.role}`
+        if (povName.textContent !== nameTxt) povName.textContent = nameTxt
+        if (povMeta.textContent !== metaTxt) povMeta.textContent = metaTxt
+      }
+    }
+    const sunFocus = S.mode === 'map' ? world.group.position : look
+    sun.target.position.copy(sunFocus); sun.position.copy(sunFocus).addScaledVector(world.sun, 72 * mapScale); sun.target.updateMatrixWorld()
+    effects(t); abilities.draw(t, camera); paths(t, povSelf); scout.draw(t, camera, THREE.MathUtils.clamp(camera.position.distanceTo(look) * .022, 1, 3.4)); world.time(t)
+    hud.draw(t, camera, S.mode === 'map', povSelf)
     composer.render(real)
     S.jump = false
     const c = window.__replay.cpu; c.push(performance.now() - began); if (c.length > 600) c.shift()
@@ -361,6 +488,7 @@ export async function start({ R, q, us, intro, from, progress, lost }) {
   }
   S.t = THREE.MathUtils.clamp(S.t || 0, 0, END)
   for (const a of actors.values()) a.update(S.t, 9, true)
+  if (S.mode === 'pov' && !q.has('who')) { S.who = pickLiving(S.who); mark() }
   progress('Drawing the first frame', 1); await breathe()
   await renderer.compileAsync(scene, camera)
   await new Promise(done => requestAnimationFrame(n => { last = n; frame(n); done() }))

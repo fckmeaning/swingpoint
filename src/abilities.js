@@ -44,8 +44,8 @@ function makeBadge(kind) {
   d.style.cssText = [
     'position:fixed', 'left:0', 'top:0', 'pointer-events:none', 'z-index:1', 'display:none',
     'font:650 13px/1.3 "Overpass Variable",system-ui,sans-serif', 'letter-spacing:.005em',
-    'color:#f6f2e8', 'background:rgba(15,21,24,.95)', 'border:1px solid rgba(255,255,255,.26)',
-    'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:6px', 'padding:5px 9px',
+    'color:#ece8e1', 'background:rgba(15,25,35,.95)', 'border:1px solid rgba(236,232,225,.24)',
+    'border-left:3px solid var(--c,#2fd3e6)', 'border-radius:4px', 'padding:5px 9px',
     'white-space:nowrap', 'max-width:min(320px,calc(100vw - 24px))', 'overflow:hidden', 'text-overflow:ellipsis',
     'box-shadow:0 3px 10px rgba(0,0,0,.44)',
   ].join(';')
@@ -145,6 +145,7 @@ export function makeAbilities(scene, R, HEX) {
   })))
   const spikes = pool(3, () => new THREE.InstancedMesh(new THREE.ConeGeometry(.10, 1, 5).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0x17131f, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: .4, transparent: true }), 14))
   const puffs = pool(24, () => new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: 0x20223a, roughness: 1, transparent: true, depthWrite: false })))
+  const smokeDomes = pool(4, () => new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * .5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide })))
   const nodes = pool(5, () => {
     const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x1b2024, metalness: .5, roughness: .4 }), l = new THREE.MeshBasicMaterial({ fog: false })
     g.add(new THREE.Mesh(new THREE.OctahedronGeometry(.17), l))
@@ -245,7 +246,7 @@ export function makeAbilities(scene, R, HEX) {
   // (after hud.draw() has updated .tag/.call/.pop for this exact frame, still before browser layout/paint).
   function snapshotObstacles(camera) {
     const out = []
-    for (const s of ['#top > *', '#foot > *', '#story', '#card', '#impact', '#about', '#intro', '#demo']) {
+    for (const s of ['#top > *', '#foot > *', '#story', '#card', '#impact', '#maps', '#about', '#intro', '#demo', '#pov-hud .pov-bar']) {
       for (const e of document.querySelectorAll(s)) {
         if (!e || e.hidden || getComputedStyle(e).display === 'none') continue
         const r = e.getBoundingClientRect()
@@ -377,7 +378,7 @@ export function makeAbilities(scene, R, HEX) {
     draw(t, camera) {
       const calm = reducedMotion()
       const isMapMode = (typeof window !== 'undefined' && window.__replay?.S?.mode === 'map') || Boolean(document.querySelector('#modes [data-m="map"].on'))
-      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, nodes: 0, waves: 0, rays: 0, zones: 0 }
+      const n = { sigils: 0, marks: 0, fires: 0, orbs: 0, trails: 0, shells: 0, spikes: 0, puffs: 0, domes: 0, nodes: 0, waves: 0, rays: 0, zones: 0 }
       estWant = 0
       repWant = 0
       flushCamera = camera
@@ -474,6 +475,13 @@ export function makeAbilities(scene, R, HEX) {
               m.position.copy(c.to); m.position.y += .08; m.scale.setScalar(2.0 * ease(b, 0, .25))
               const u = m.material.uniforms
               u.c.value.set(team); u.a.value = 1.05 * left; u.k.value = calm ? 0.2 : b; u.dash.value = 1
+            }
+            const dm = take('domes', smokeDomes)
+            if (dm) {
+              dm.position.copy(c.to); dm.position.y += .04
+              dm.scale.setScalar(2.0 * ease(b, 0, .25))
+              dm.material.color.set(team)
+              dm.material.opacity = .22 * left
             }
             if (!isMapMode && estWant < estPool.length && left > 0.2) {
               const p = estPool[estWant++]
@@ -573,7 +581,7 @@ export function makeAbilities(scene, R, HEX) {
         }
       }
 
-      for (const [k, list] of [['sigils', sigils], ['marks', marks], ['fires', fires], ['trails', trails], ['shells', shells], ['spikes', spikes], ['puffs', puffs], ['nodes', nodes], ['waves', waves], ['rays', aimRays], ['zones', originZones]]) {
+      for (const [k, list] of [['sigils', sigils], ['marks', marks], ['fires', fires], ['trails', trails], ['shells', shells], ['spikes', spikes], ['puffs', puffs], ['domes', smokeDomes], ['nodes', nodes], ['waves', waves], ['rays', aimRays], ['zones', originZones]]) {
         for (let i = n[k]; i < list.length; i++) list[i].visible = false
       }
       for (let i = n.orbs; i < orbs.length; i++) orbs[i].visible = halo[i].visible = false

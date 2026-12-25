@@ -16,13 +16,38 @@ import decisions
 import export_round
 import intake
 import tactics
-from exhibit import AGENTS, BOXES, NAMES, SITES, Odds as DemoOdds, play
+from exhibit import AGENTS, BOXES, CROSS, HALF, HEIGHTS, NAMES, SITES, Odds as DemoOdds, play
 from rating import ROLE
 
 ROOT = Path(__file__).resolve().parents[1] / 'demo'
 TEAMS = {'79':'Demo Ember', '80':'Demo Tidal', '81':'Demo Kite','82':'Demo Birch','83':'Demo Halo','84':'Demo Orbit'}
 SEED = 9  # picked so that the opening shows an opponent and a clear lesson; every number still comes from the simulated rounds
 ARENAS = ('relay','quarry','spire')
+TACTICS = [
+    dict(id='relay',   name='Relay',   theme='Desert Comms Array',           archetype='Balanced Split',       tagline='Twin choke spines with dual mid-link doorways and mirrored site pillars',       season=True),
+    dict(id='quarry',  name='Quarry',  theme='Basalt Excavation',            archetype='Asymmetric Brawl',     tagline='Heavy central monolith forcing uneven site splits and tight rock-wall brawls',   season=True),
+    dict(id='spire',   name='Spire',   theme='Alpine Glass Observatory',     archetype='Open Mid Duel',        tagline='Wide central sightline flanked by rhythmic 5m columns and deep back-rotates',   season=True),
+    dict(id='vault',   name='Vault',   theme='Subterranean Bullion Bunker',  archetype='Fortified Bunker',     tagline='Armored blast-door chokepoints guarding reinforced double-bunker sites',        season=False),
+    dict(id='harbor',  name='Harbor',  theme='Coastal Cargo Terminal',       archetype='Long Sightlines',      tagline='Long sniper dock lanes split by staggered 8m cargo containers',                 season=False),
+    dict(id='foundry', name='Foundry', theme='Smelter & Heavy Forge',        archetype='Close-Quarters Trade', tagline='Tight furnace chambers and dense cover pockets built for rapid refrags',        season=False),
+    dict(id='bastion', name='Bastion', theme='Mediterranean Citadel',        archetype='Asymmetric Fortress',  tagline='Wide Site 1 courtyard versus fortified Site 2 keep with deep flank halls',      season=False),
+    dict(id='viaduct', name='Viaduct', theme='Elevated Rail Overpass',       archetype='Three-Lane Rush',      tagline='Fast three-lane overpass with rhythmic bridge piers and mid-to-site pinches',   season=False),
+    dict(id='archive', name='Archive', theme='Monolithic Botanical Library', archetype='Lurk & Flank Maze',    tagline='Offset gallery stacks and quiet flank corridors rewarding late lurks',          season=False),
+    dict(id='outpost', name='Outpost', theme='High-Altitude Radar Outpost',  archetype='Wide Site Split',      tagline='Exposed radar apron with split perimeter bunkers and long retake angles',       season=False),
+]
+# Per-arena sun vectors and 2D floorplan palettes aligned with src/world.js biomes (floor RGB sum >= 250).
+BIOME_STYLE = dict(
+    relay  =dict(sun=[ 0.42, 0.82,  0.38], floor=(88, 97, 92),  wall=(35, 45, 50), cover=(61, 70, 62), rim=(220, 203, 176), accent=(255, 150, 74)),
+    quarry =dict(sun=[ 0.55, 0.74, -0.36], floor=(106, 86, 75), wall=(43, 30, 27), cover=(77, 55, 46), rim=(220, 156, 118), accent=(242, 124, 68)),
+    spire  =dict(sun=[-0.38, 0.85,  0.36], floor=(76, 95, 114), wall=(28, 38, 51), cover=(51, 69, 89), rim=(204, 226, 242), accent=(82, 209, 247)),
+    vault  =dict(sun=[ 0.25, 0.90,  0.35], floor=(72, 94, 92),  wall=(26, 38, 41), cover=(74, 67, 45), rim=(203, 189, 142), accent=(242, 200, 82)),
+    harbor =dict(sun=[-0.48, 0.78, -0.38], floor=(71, 94, 107), wall=(25, 42, 51), cover=(73, 60, 52), rim=(164, 206, 214), accent=(61, 213, 224)),
+    foundry=dict(sun=[ 0.50, 0.72,  0.46], floor=(94, 80, 76),  wall=(38, 28, 27), cover=(79, 53, 41), rim=(220, 147, 98),  accent=(255, 112, 56)),
+    bastion=dict(sun=[-0.32, 0.84,  0.42], floor=(101, 100, 82),wall=(38, 43, 35), cover=(70, 74, 56), rim=(229, 223, 201), accent=(148, 207, 110)),
+    viaduct=dict(sun=[ 0.46, 0.80, -0.38], floor=(82, 91, 102), wall=(30, 37, 46), cover=(58, 68, 79), rim=(188, 199, 212), accent=(245, 192, 80)),
+    archive=dict(sun=[-0.42, 0.82, -0.38], floor=(91, 82, 104), wall=(36, 30, 46), cover=(76, 67, 58), rim=(216, 205, 226), accent=(192, 148, 255)),
+    outpost=dict(sun=[ 0.35, 0.78,  0.50], floor=(81, 97, 84),  wall=(29, 38, 31), cover=(70, 68, 53), rim=(196, 206, 169), accent=(255, 70, 85)),
+)
 
 
 def save(path, data):
@@ -30,51 +55,171 @@ def save(path, data):
     path.write_bytes(json.dumps(data, separators=(',', ':'), allow_nan=False).encode())
 
 
-def arena(root,name):
+def _bake_light(name, boxes, sun):
+    """Bake direct sun shadows (R), sky ambient occlusion (G), and worn walking-path brightness (B) into a 200x200 RGB lightmap."""
+    res = 200
+    xs = np.linspace(-HALF + HALF / res, HALF - HALF / res, res, dtype=np.float32)
+    zs = np.linspace(HALF - HALF / res, -HALF + HALF / res, res, dtype=np.float32)  # row 0 = Z +HALF (flipY=false in world.js)
+    gx, gz = np.meshgrid(xs, zs)
+    sx, sy, sz = sun
+    sn = float(np.sqrt(sx * sx + sy * sy + sz * sz)) or 1.0
+    sx, sy, sz = sx / sn, sy / sn, sz / sn
+
+    # R: soft-penumbra direct sun shadows along each arena's sun vector
+    sun_samples = ((sx, sy, sz), (sx + 0.05, sy, sz - 0.04), (sx - 0.04, sy, sz + 0.05))
+    lit = np.zeros((res, res), dtype=np.float32)
+    for rx, ry, rz in sun_samples:
+        blocked = np.zeros((res, res), dtype=bool)
+        for x, z, u, v, h in boxes:
+            tmax = h / max(ry, 0.15)
+            if abs(rx) > 1e-5:
+                tx0, tx1 = (x - gx) / rx, (u - gx) / rx
+                tlo_x, thi_x = np.minimum(tx0, tx1), np.maximum(tx0, tx1)
+            else:
+                inside_x = (gx >= x) & (gx <= u)
+                tlo_x = np.where(inside_x, -1e6, 1e6)
+                thi_x = np.where(inside_x, 1e6, -1e6)
+            if abs(rz) > 1e-5:
+                tz0, tz1 = (z - gz) / rz, (v - gz) / rz
+                tlo_z, thi_z = np.minimum(tz0, tz1), np.maximum(tz0, tz1)
+            else:
+                inside_z = (gz >= z) & (gz <= v)
+                tlo_z = np.where(inside_z, -1e6, 1e6)
+                thi_z = np.where(inside_z, 1e6, -1e6)
+            t_enter = np.maximum(0.05, np.maximum(tlo_x, tlo_z))
+            t_exit = np.minimum(tmax, np.minimum(thi_x, thi_z))
+            blocked |= (t_exit > t_enter)
+        lit += np.where(blocked, 0.0, 1.0)
+    lit /= len(sun_samples)
+    # Light 3x3 smoothing for crisp penumbra without staircase artifacts
+    pad = np.pad(lit, 1, mode='edge')
+    lit = (pad[:-2, :-2] + 2 * pad[:-2, 1:-1] + pad[:-2, 2:]
+         + 2 * pad[1:-1, :-2] + 4 * pad[1:-1, 1:-1] + 2 * pad[1:-1, 2:]
+         + pad[2:, :-2] + 2 * pad[2:, 1:-1] + pad[2:, 2:]) / 16.0
+    red = 0.44 + 0.51 * lit
+
+    # G: height-weighted sky ambient occlusion (darker crevices near walls, brighter open lanes)
+    sky = np.full((res, res), 0.96, dtype=np.float32)
+    min_d = np.full((res, res), 99.0, dtype=np.float32)
+    for x, z, u, v, h in boxes:
+        dx = np.maximum(0.0, np.maximum(x - gx, gx - u))
+        dz = np.maximum(0.0, np.maximum(z - gz, gz - v))
+        d = np.hypot(dx, dz)
+        min_d = np.minimum(min_d, d)
+        occ = (h / (h + 2.2 * d + 0.35)) ** 1.3 * np.exp(-d / (h * 1.55 + 1.1))
+        sky *= (1.0 - 0.36 * occ)
+    green = np.clip(sky, 0.50, 0.96)
+
+    # B: worn walking-path brightness (central lanes, plant sites, cross-rotates, attenuated near walls)
+    back, cross, _ = CROSS[name]
+    clearance = np.clip(min_d / 4.2, 0.0, 1.0) ** 0.75
+    wear = np.full((res, res), 0.20, dtype=np.float32)
+    # Main side lanes (X ≈ ±32) and central mid lane (X ≈ 0)
+    wear += 0.34 * np.exp(-((np.abs(gx) - 32.0) / 10.5) ** 2) * np.exp(-((gz + 2.0) / 45.0) ** 2)
+    wear += 0.26 * np.exp(-(gx / 9.5) ** 2) * np.exp(-(gz / 38.0) ** 2)
+    # Rotation cross corridors (world Z = -sim_x)
+    wear += 0.22 * np.exp(-((gz + back) / 6.5) ** 2) * np.exp(-(gx / 42.0) ** 2)
+    wear += 0.20 * np.exp(-((gz + cross) / 6.8) ** 2) * np.exp(-(gx / 42.0) ** 2)
+    # Plant site focal pads & spawn aprons
+    for sx_s, sy_s in SITES:
+        wx_s, wz_s = sy_s, -sx_s
+        wear += 0.38 * np.exp(-((gx - wx_s) ** 2 + (gz - wz_s) ** 2) / 115.0)
+    wear += 0.22 * np.exp(-(gx ** 2 + (gz - 50.0) ** 2) / 170.0)
+    wear += 0.22 * np.exp(-(gx ** 2 + (gz + 51.0) ** 2) / 155.0)
+    blue = np.clip(0.10 + 0.82 * np.clip(wear, 0.0, 1.0) * (0.28 + 0.72 * clearance), 0.08, 0.94)
+
+    rgb = np.stack([red, green, blue], axis=-1)
+    return Image.fromarray(np.clip(np.rint(rgb * 255.0), 0, 255).astype(np.uint8), 'RGB')
+
+
+def arena(root, name):
     # The simulator's (x, y) is the 3D view's (z, x) with z turned round, and the plan picture follows the 3D view.
-    boxes = [(b,-c,d,-a) for a,b,c,d in BOXES[name]]
-    plan = Image.new('RGBA',(480,480),'#455350')
+    size = HALF * 2
+    scale = 480 // size  # 4 px/m across 120 x 120 m -> 480 x 480 px
+    style = BIOME_STYLE[name]
+    sun = style['sun']
+    sn = float(np.sqrt(sum(c * c for c in sun))) or 1.0
+    sx, sy, sz = (c / sn for c in sun)
+    boxes = [(b, -c, d, -a, h) for (a, b, c, d), h in zip(BOXES[name], HEIGHTS[name])]
+    floor_rgb, wall_rgb, cover_rgb, rim_rgb, accent_rgb = style['floor'], style['wall'], style['cover'], style['rim'], style['accent']
+    plan = Image.new('RGBA', (480, 480), (*floor_rgb, 255))
     draw = ImageDraw.Draw(plan)
-    tops = Image.new('L',(80,80))
+    # Crisp 5 m minor + 10 m major blueprint grid (slightly brighter than floor so walkable RGB sum stays well above 200)
+    minor_rgb = tuple(min(255, c + 8) for c in floor_rgb) + (255,)
+    major_rgb = tuple(min(255, c + 16) for c in floor_rgb) + (255,)
+    for g in range(-HALF + 5, HALF, 5):
+        p = (g + HALF) * scale
+        col = major_rgb if g % 10 == 0 else minor_rgb
+        draw.line([(p, 12), (p, 468)], fill=col, width=1)
+        draw.line([(12, p), (468, p)], fill=col, width=1)
+    # Subtle biome-tinted site pads on the floorplan
+    site_fill = tuple(min(255, int(floor_rgb[i] * 0.76 + accent_rgb[i] * 0.24 + 8)) for i in range(3)) + (255,)
+    site_ring = tuple(min(255, int(accent_rgb[i] * 0.85 + 30)) for i in range(3)) + (255,)
+    for sx_s, sy_s in SITES:
+        px, py = (sy_s + HALF) * scale, (-sx_s + HALF) * scale
+        draw.ellipse([px - 22, py - 22, px + 22, py + 22], fill=site_fill, outline=site_ring, width=2)
+        draw.ellipse([px - 14, py - 14, px + 14, py + 14], outline=(*rim_rgb, 255), width=1)
+
+    tops = np.zeros((size, size), dtype=np.uint8)
     arrays = defaultdict(list)
 
-    def face(name, vertices, normal):
-        offset = len(arrays[name+'Pos'])//3
-        arrays[name+'Pos'].extend(a for v in vertices for a in v)
-        arrays[name+'Nor'].extend(normal*4)
-        arrays[name+'Idx'].extend(offset+i for i in (0,1,2,0,2,3))
-        if name == 'wall':
-            arrays['wallLight'].extend([.75,.9]*4)
-            arrays['wallCut'].extend([0]*4)
+    def face(kind, vertices, normal, light=None, cut=0):
+        offset = len(arrays[kind + 'Pos']) // 3
+        arrays[kind + 'Pos'].extend(a for v in vertices for a in v)
+        arrays[kind + 'Nor'].extend(normal * 4)
+        arrays[kind + 'Idx'].extend(offset + i for i in (0, 1, 2, 0, 2, 3))
+        if kind == 'wall':
+            arrays['wallLight'].extend(light if light is not None else [.75, .9] * 4)
+            arrays['wallCut'].extend([cut] * 4)
 
-    face('floor',[(-40,0,-40),(-40,0,40),(40,0,40),(40,0,-40)],[0,1,0])
-    for x,z,u,v in boxes:
-        draw.rectangle([(x+40)*6,(z+40)*6,(u+40)*6,(v+40)*6],'#233033','#acb4a1',2)
-        ImageDraw.Draw(tops).rectangle([40+x,40-v,39+u,39-z],4)
-        ring = [(x,4,z),(x,4,v),(u,4,v),(u,4,z)]
-        face('wall',ring,[0,1,0])
-        for i,n in enumerate(([-1,0,0],[0,0,1],[1,0,0],[0,0,-1])):
-            a,b = ring[i],ring[(i+1)%4]
-            face('wall',[b,a,(a[0],0,a[2]),(b[0],0,b[2])],n)
-        face('rim',ring,[0,1,0])
+    face('floor', [(-HALF, 0, -HALF), (-HALF, 0, HALF), (HALF, 0, HALF), (HALF, 0, -HALF)], [0, 1, 0])
+    # Draw low tactical cover first, then structural room walls, then tall perimeter & corner wings on the floorplan.
+    for x, z, u, v, h in sorted(boxes, key=lambda b: b[4]):
+        pbox = [(x + HALF) * scale, (z + HALF) * scale, (u + HALF) * scale, (v + HALF) * scale]
+        if h <= 2.5:
+            draw.rectangle(pbox, (*cover_rgb, 255), (*accent_rgb, 255), 2)
+            if pbox[2] - pbox[0] >= 12 and pbox[3] - pbox[1] >= 12:
+                draw.rectangle([pbox[0] + 4, pbox[1] + 4, pbox[2] - 4, pbox[3] - 4], outline=(*rim_rgb, 255), width=1)
+        elif h < 4.0:
+            draw.rectangle(pbox, (*wall_rgb, 255), (*rim_rgb, 255), 2)
+        else:
+            dark_edge = tuple(max(10, c - 8) for c in wall_rgb) + (255,)
+            draw.rectangle(pbox, dark_edge, (*rim_rgb, 255), 2)
+    for x, z, u, v, h in boxes:
+        h_byte = int(round(h * 10))
+        tops[HALF - v:HALF - z, HALF + x:HALF + u] = np.maximum(tops[HALF - v:HALF - z, HALF + x:HALF + u], h_byte)
+        ring = [(x, h, z), (x, h, v), (u, h, v), (u, h, z)]
+        is_cut = 1 if h > 2.5 else 0
+        top_light = ([.92, .96] if is_cut else [.86, .92]) * 4
+        face('wall', ring, [0, 1, 0], top_light, is_cut)
+        for i, n in enumerate(([-1, 0, 0], [0, 0, 1], [1, 0, 0], [0, 0, -1])):
+            a, b = ring[i], ring[(i + 1) % 4]
+            ndotl = max(0.0, n[0] * sx + n[1] * sy + n[2] * sz)
+            sun_top = round(0.45 + 0.50 * ndotl, 3)
+            sun_bot = round(0.32 + 0.44 * ndotl, 3)
+            sky_top = 0.94 if h >= 3.0 else 0.88
+            sky_bot = 0.56 if h >= 3.0 else 0.64
+            face('wall', [b, a, (a[0], 0, a[2]), (b[0], 0, b[2])], n,
+                 [sun_top, sky_top, sun_top, sky_top, sun_bot, sky_bot, sun_bot, sky_bot], 0)
+        face('rim', ring, [0, 1, 0])
     buffers, blob = {}, bytearray()
     for key, values in arrays.items():
         idx = key.endswith('Idx')
-        buffers[key] = dict(off=len(blob),n=len(values),type='u' if idx else 'f')
-        blob.extend(struct.pack('<'+str(len(values))+('I' if idx else 'f'),*values))
-    save(root/f'{name}.mesh.json', dict(size=[80,80],table=-.1,sun=[.4,.8,.4],buffers=buffers,
-                                      tops=dict(rows=80,cols=80,cell=1,low=0,step=1)))
-    (root/f'{name}.mesh.bin').write_bytes(blob)
-    (root/f'{name}.tops.bin').write_bytes(tops.tobytes())
-    save(root/f'{name}.sites.json',[[y,-x] for x,y in SITES])
-    plan.save(root/f'{name}.plan.png')
-    Image.new('RGB',(80,80),(190,225,200)).save(root/f'{name}.light.png')
+        buffers[key] = dict(off=len(blob), n=len(values), type='u' if idx else 'f')
+        blob.extend(struct.pack('<' + str(len(values)) + ('I' if idx else 'f'), *values))
+    save(root / f'{name}.mesh.json', dict(size=[size, size], table=-.1, sun=sun, buffers=buffers,
+                                          tops=dict(rows=size, cols=size, cell=1, low=0, step=.1)))
+    (root / f'{name}.mesh.bin').write_bytes(blob)
+    (root / f'{name}.tops.bin').write_bytes(tops.tobytes())
+    save(root / f'{name}.sites.json', [[y, -x] for x, y in SITES])
+    plan.save(root / f'{name}.plan.png', optimize=True)
+    _bake_light(name, boxes, sun).save(root / f'{name}.light.png', optimize=True)
 
 
 def fixture(rng, game, n, att, defense, won, site, fast):
     """One stiff round with a fixed script, for tests and the benchmark. The season itself is played by exhibit.py."""
     players, tracks, snaps, events = {}, {}, [], []
-    lane = SITES[site][1]
+    lane = (-18,18)[site]
     for team in (att,defense):
         for i,agent in enumerate(AGENTS):
             p = team+str(i)
@@ -198,8 +343,8 @@ def generate(root=ROOT):
     rng, odds = random.Random(SEED), DemoOdds()
     root.mkdir(parents=True,exist_ok=True)
     (root/'rounds').mkdir(exist_ok=True)
-    for name in ARENAS:
-        arena(root,name)
+    for info in TACTICS:
+        arena(root, info['id'])
     season = dict(demo=True,home='79',teams=TEAMS,rounds=[],what=decisions.WHAT,price=[],players={},maps={})
     index, ids, uses, ops, reports, both, plan, fights = [], [], [], [], [], [], [], {}
     stood = {name:[[] for _ in range(4)] for name in ARENAS}
@@ -260,7 +405,7 @@ def generate(root=ROOT):
         for v in stood[name]:
             v = np.array(v)
             middle.append(v[((v-v.mean(0))**2).sum((1,2)).argmin()].round(1).tolist())
-        season['maps'][name] = dict(cx=0,cy=0,size=[80,80],sites=SITES,spread=0,openings=middle)
+        season['maps'][name] = dict(cx=0,cy=0,size=[HALF*2,HALF*2],sites=SITES,spread=0,openings=middle)
     profiles.write_operators(root,ops,True,plan)
     profiles.write(root,uses,True,both,utility.summary(utility.study(list(fights.items()),60)[0]))
     # Leave the reviewed team out of its own reference group.
@@ -313,6 +458,48 @@ def generate(root=ROOT):
         best = max(season['rounds'],key=example)
         opening = f"{best['game']}_{best['n']}"
     save(root/'round.json',dict(json.loads((root/'rounds'/f'{opening}.json').read_bytes()),id=opening))
+
+    # Build the 10-arena tactical showcase index (3 season arenas + 7 standalone tactical arenas).
+    tactic_rng = random.Random(SEED + 1000)
+    rivals = [t for t in sorted(TEAMS) if t != season['home']]
+    manifest_rows = []
+    for idx, info in enumerate(TACTICS):
+        name = info['id']
+        if info['season']:
+            pool = [row for row in season['rounds'] if row['map'] == name]
+            def showcase_rank(row):
+                end_t = max((k[0] for k in row['kills']), default=0)
+                return (
+                    season['home'] in (row['att'], row['def']),
+                    row['n'] not in (1, 13),
+                    row['how'] in ('bombExploded', 'bombDefused'),
+                    len(row['kills']) >= 6,
+                    50 <= end_t <= 88,
+                    len(row['kills']),
+                )
+            pick = max(pool, key=showcase_rank)
+            round_id = f"{pick['game']}_{pick['n']}"
+        else:
+            rival = rivals[idx % len(rivals)]
+            att, defense = (season['home'], rival) if idx % 2 == 0 else (rival, season['home'])
+            best_pair, best_score = None, None
+            for attempt in range(6):
+                cand_r, cand_tracks = play(tactic_rng, f'tactic_{name}', 7 + (attempt % 4), att, defense, name, ('full', 'full'))
+                kills = sum(1 for e in cand_r['events'] if e['kind'] == 'kill')
+                casts = sum(1 for e in cand_r['events'] if e['kind'] == 'ability')
+                has_op = any('operator' in p['items'] for p in cand_r['players'].values())
+                planted = cand_r['win']['type'] in ('bombExploded', 'bombDefused')
+                score = (planted, has_op, casts >= 3, kills >= 5, 45 <= cand_r['win']['t'] <= 88, kills, casts)
+                if best_score is None or score > best_score:
+                    best_pair, best_score = (cand_r, cand_tracks), score
+            r_tac, tracks_tac = best_pair
+            date_tac = str(calendar(2026, 3, 1) + timedelta(days=idx))
+            data_tac, _ = replay(r_tac, tracks_tac, odds, season, date_tac)
+            round_id = f'tactic_{name}'
+            save(root / 'rounds' / f'{round_id}.json', data_tac)
+        manifest_rows.append(dict(id=name, name=info['name'], theme=info['theme'], tagline=info['tagline'],
+                                  archetype=info['archetype'], round=round_id, season=info['season']))
+    save(root / 'tactics.json', manifest_rows)
 
 
 if __name__ == '__main__':

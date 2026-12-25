@@ -11,6 +11,8 @@ import { findings, gather, teamOf, tidy } from './stats.js'
 import { drawMatchup } from './matchup-view.js'
 import { drawOperator } from './operator.js'
 import { choose, chosen, drawUtility } from './utility.js'
+import { ciMiniSvg, drawMapHistogram, drawPlayerSpotlight, drawVizDeck } from './coach-viz.js'
+import { drawPracticePlan } from './practice-plan.js'
 import { $, day, el, json, keepFocus, keepPlace, nice, pct, side, signed as points, svg } from './util.js'
 
 const signed = (x, d = 1) => points(x, d)
@@ -31,7 +33,7 @@ const CHECK = {
 
 // ---------- filters ----------
 const F = Object.assign({ team: US, map: '', side: '', foe: '', agent: '', weapon: '', player: '', patch: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-let focus = F.focus || '', all = false, tab = F.tab || '', versus = F.vs || ''; choose(F.cast || ''); delete F.vs; delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team] || !played[F.team]) F.team = US // an old or edited link
+let focus = F.focus || '', all = false, tab = F.tab || '', versus = F.vs || '', spotPlayer = ''; choose(F.cast || ''); delete F.vs; delete F.focus; delete F.tab; delete F.cast; if (!D.teams[F.team] || !played[F.team]) F.team = US // an old or edited link
 let layer = focus ? 'focus' : 'deaths'
 const openTab = tabs($('#evidence'))
 const teamName = t => D.teams[t] || 'Unknown', by = (a, f) => [...a].sort((x, y) => f(x) < f(y) ? -1 : 1)
@@ -51,20 +53,104 @@ function drawFilters() {
     s.value = F[k]; s.onchange = () => { F[k] = s.value; if (k === 'team') F.player = F.foe = F.agent = ''; draw() }; l.append(s); return l })
   const more = el('details'), box = el('div'), set = made.slice(3).filter(l => l.lastChild.value).length; more.append(el('summary', '', set ? `More filters (${set})` : 'More filters'), box); box.append(...made.slice(3)); more.open = $('#filters details')?.open ?? set > 0
   keepFocus($('#filters'), () => $('#filters').replaceChildren(...made.slice(0, 3), more))
+  const af = $('#active-filters')
+  if (af) {
+    const CHIP_KEYS = ['map', 'side', 'foe', 'player', 'agent', 'weapon', 'patch']
+    const labels = { map: 'Map', side: 'Side', foe: 'vs', player: 'Player', agent: 'Agent', weapon: 'Weapon', patch: 'Patch' }
+    const fmt = (k, v) => k === 'foe' ? teamName(v) : k === 'player' ? (D.players[v]?.[0] ?? v) : k === 'side' ? (v === 'att' ? 'Attack' : 'Defence') : nice(v)
+    const active = CHIP_KEYS.filter(k => F[k])
+    af.hidden = !active.length
+    if (active.length) {
+      const chips = active.map(k => {
+        const b = el('button', 'af-chip')
+        b.type = 'button'
+        b.append(el('span', 'af-k', labels[k]), el('b', '', fmt(k, F[k])), el('em', 'af-x', '×'))
+        b.title = `Remove ${labels[k]} filter`
+        b.onclick = () => { F[k] = ''; draw() }
+        return b
+      })
+      const reset = el('button', 'af-reset', 'Reset all')
+      reset.type = 'button'
+      reset.onclick = () => { for (const k of CHIP_KEYS) F[k] = ''; draw() }
+      af.replaceChildren(...chips, reset)
+    }
+  }
 }
 
 
+// ---------- KPI overview strip ----------
+function drawKpi(G, found) {
+  const box = $('#kpi')
+  if (!G.rounds.length) { box.hidden = true; return }
+  box.hidden = false
+  const total = G.rounds.length, won = G.rounds.filter(x => x.won).length, wr = won / total
+  const matches = new Set(G.rounds.map(x => x.r.sid)).size
+  const att = G.rounds.filter(x => x.s === 'att'), def = G.rounds.filter(x => x.s === 'def')
+  const aw = att.length ? att.filter(x => x.won).length / att.length : null
+  const dw = def.length ? def.filter(x => x.won).length / def.length : null
+  const solidN = found.list.filter(x => x.solid).length, leadsN = found.list.length - solidN
+  const mapMap = new Map()
+  for (const x of G.rounds) { const m = mapMap.get(x.r.map) ?? [x.r.map, 0, 0]; m[1] += x.won ? 1 : 0; m[2]++; mapMap.set(x.r.map, m) }
+  const mapsAll = [...mapMap.values()].map(([m, w, n]) => [m, w, n, w / n]).sort((a, b) => b[3] - a[3] || b[2] - a[2])
+  const mapsQual = mapsAll.filter(x => x[2] >= 10), pool = mapsQual.length >= 2 ? mapsQual : mapsAll
+  const best = pool[0], worst = pool.length > 1 ? pool.at(-1) : null
+
+  const bar = (val, cls = '') => { const d = el('div', 'kpi-bar'); d.setAttribute('aria-hidden', 'true'); const i = el('i', cls); i.style.width = Math.max(2, Math.min(100, Math.round(val * 100))) + '%'; d.append(i); return d }
+  const tile = (label, valNode, visual, sub) => { const t = el('div', 'kpi-tile'); t.append(el('span', 'kpi-label', label), valNode, visual, el('span', 'kpi-sub', sub)); return t }
+
+  const t1 = tile('Overall Win Rate', el('b', 'kpi-val', pct(wr)), bar(wr, wr >= .5 ? 'us' : 'lo'), `${total.toLocaleString('en')} rds · ${matches} match${matches === 1 ? '' : 'es'}`)
+  const splitVal = el('b', 'kpi-val')
+  if (aw != null && dw != null) splitVal.append(el('span', 'att', pct(aw)), el('small', '', ' / '), el('span', 'def', pct(dw)))
+  else splitVal.textContent = aw != null ? `${pct(aw)} ATK` : `${pct(dw)} DEF`
+  const splitVis = el('div', 'kpi-split'); splitVis.setAttribute('aria-hidden', 'true')
+  const sb = (v, c) => { const s = el('span', 'kpi-bar'), i = el('i', c); i.style.width = (v == null ? 0 : Math.max(2, Math.round(v * 100))) + '%'; s.append(i); return s }
+  splitVis.append(sb(aw, 'att'), sb(dw, 'def'))
+  const t2 = tile('Attack / Defence', splitVal, splitVis, `${att.length} ATK · ${def.length} DEF rds`)
+  const t3 = tile('Solid Patterns', el('b', 'kpi-val', `${solidN} solid`), bar(solidN / Math.max(1, found.list.length || 4), 'accent'), `${leadsN} lead${leadsN === 1 ? '' : 's'} · ${found.tried} tested`)
+  const t4 = tile(worst ? 'Best / Worst Map' : 'Active Map', el('b', 'kpi-val', `${nice(best[0])} ${pct(best[3])}`), bar(best[3], best[3] >= .5 ? 'us' : 'lo'), worst ? `Low: ${nice(worst[0])} ${pct(worst[3])} (${worst[2]} rds)` : `${best[2]} rds played`)
+  box.replaceChildren(t1, t2, t3, t4)
+}
+
 // ---------- findings ----------
+function meter(aLabel, aVal, bLabel, bVal, pos) {
+  const m = el('div', 'f-meter'); m.setAttribute('aria-hidden', 'true')
+  const row = (lbl, val, cls) => {
+    const r = el('div', 'f-meter-row' + (cls === 'ref' ? ' ref' : ''))
+    const tr = el('span', 'f-meter-track'), fill = el('i', 'f-meter-fill ' + cls)
+    fill.style.width = Math.max(2, Math.min(100, Math.round(val * 100))) + '%'
+    tr.append(fill); r.append(el('span', 'f-meter-lbl', lbl), tr, el('b', 'f-meter-num', pct(val))); return r
+  }
+  m.append(row(aLabel, aVal, pos ? 'pos' : 'neg'), row(bLabel, bVal, 'ref')); return m
+}
 function card(x) {
-  const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)), T = teamName(F.team); b.type = 'button'; b.dataset.key = x.key
-  big.append(el('small', '', x.kind === 'result' ? 'rounds per 100 against the odds' : `of ${counted(x.what, x.s)}, other teams ${pct(x.peers)}`))
-  const h = el('h3', '', `${name(x.what)}, ${side(x.s)}`), p = el('p'), ev = el('p', 'ev')
-  if (x.kind === 'result') p.textContent = `${T} win ${pct(x.won)} where the odds say ${pct(x.odds)}. ${F.team === US ? (CHECK[x.what] ?? ['Weigh this in the veto and review the opening plan.', 'Weigh this in the veto: a side to look for.'])[x.m > 0 ? 1 : 0] : drill(x.what, x.m) ?? ''}`
-  else { const more = x.m > 0 ? 'more' : 'less', e = x.price
-    p.textContent = `${T} do this ${more} often than other top teams. ` + (e?.confirmed ? `In ${e.seen.toLocaleString("en")} rounds across all leagues it ${e.all.effect < 0 ? 'costs' : 'adds'} ${Math.abs(e.all.effect * 100).toFixed(1)} rounds per 100 times it happens, so this is ${(x.m > 0) === (e.all.effect > 0) ? 'an advantage' : 'a leak'}.`
-      : F.team === US ? (x.m > 0 ? 'No proven gain or cost across the league, but opponents can read it. Worth varying.' : 'No proven gain or cost across the league, so no reason to change it.') : drill(x.what, x.m) ?? '') }
-  ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead, needs more rounds'), `${x.n} rounds, ${x.c} matches, range ${signed(x.m - x.half, 0)} to ${signed(x.m + x.half, 0)}${x.kind === 'habit' ? ' points' : ''}`)
-  b.append(big, h, p, ev); b.onclick = () => pick(x.key); return b
+  const b = el('button', 'f'), big = el('div', 'big', x.kind === 'result' ? signed(x.m, 0) : pct(x.rate)); b.type = 'button'; b.dataset.key = x.key
+  big.append(el('small', '', x.kind === 'result' ? 'rds/100 vs odds' : `vs ${pct(x.peers)} peers`))
+  const body = el('div', 'f-body'), h = el('h3', '', `${name(x.what)}, ${side(x.s)}`), cue = el('p', 'f-cue'), ev = el('p', 'ev')
+  const visRow = el('div', 'f-vis-row')
+  const vis = x.kind === 'result' ? meter('Won', x.won, 'Odds', x.odds, x.m >= 0) : meter('Team', x.rate, 'Peers', x.peers, x.m >= 0)
+  visRow.append(vis, ciMiniSvg(x.m, x.half, x.kind === 'habit' ? .35 : .25))
+  let badge = '', cls = 'edge', txt = ''
+  if (x.kind === 'result') {
+    const pos = x.m >= 0
+    badge = F.team === US ? (pos ? 'EDGE' : 'LEAK') : (pos ? 'STRONG' : 'DRILL')
+    cls = pos ? 'edge' : 'leak'
+    txt = F.team === US ? (CHECK[x.what] ?? ['Review opening plan.', 'Veto strength.'])[x.m > 0 ? 1 : 0] : drill(x.what, x.m) ?? ''
+  } else {
+    const e = x.price
+    if (e?.confirmed) {
+      const good = (x.m > 0) === (e.all.effect > 0)
+      badge = good ? 'EDGE' : 'LEAK'; cls = good ? 'edge' : 'leak'
+      txt = `League ${e.all.effect < 0 ? '−' : '+'}${Math.abs(e.all.effect * 100).toFixed(1)}/100 (${e.seen.toLocaleString('en')} rds)`
+    } else if (F.team === US) {
+      badge = x.m > 0 ? 'TELL' : 'INFO'; cls = x.m > 0 ? 'warn' : 'muted'
+      txt = x.m > 0 ? 'Readable tendency — vary timing.' : 'No proven league cost.'
+    } else {
+      badge = 'DRILL'; cls = 'leak'; txt = drill(x.what, x.m) ?? ''
+    }
+  }
+  cue.append(el('b', 'cue-badge ' + cls, badge), ' ', txt)
+  ev.append(el('span', x.solid ? 'tag solid' : 'tag', x.solid ? 'Solid' : 'Lead'), ` ${x.n} rds · ${x.c}m · CI ${signed(x.m - x.half, 0)}..${signed(x.m + x.half, 0)}${x.kind === 'habit' ? ' pts' : ''}`)
+  body.append(h, visRow, cue, ev); b.append(big, body); b.onclick = () => pick(x.key); return b
 }
 
 // ---------- map ----------
@@ -97,7 +183,8 @@ function drawMap(G, sel) {
     g.font = '700 14px "Overpass Variable"'; g.textAlign = 'center'; M.sites.forEach(([x, y], i) => { const u = (.5 + (y - M.cy) / M.size[0]) * w, v = (.5 - (x - M.cx) / M.size[1]) * h; g.strokeStyle = '#f1ead9'; g.lineWidth = 1.5; g.strokeRect(u - 11, v - 11, 22, 22); g.fillStyle = '#182123cc'; g.fillRect(u - 11, v - 11, 22, 22); g.fillStyle = '#f1ead9'; g.fillText(i + 1, u, v + 4.5) }) }
   paint.map = 1; repaint = paint; img.complete ? paint() : img.onload = paint
   reach(cv)
-  $('#focus').textContent = `${dots.length.toLocaleString('en')} places from ${new Set(dots.map(d => d.r.id)).size} rounds.${dots.some(d => have.has(d.r.id)) ? matchMedia('(pointer:coarse)').matches ? ' Tap one to see it and open its round in 3D.' : ' Click one, or use the arrow keys and Enter, to open its round in 3D.' : ''} Numbers mark plant areas.${layer === 'plants' ? ' ' + siteShare(G, M) : ''}`
+  drawMapHistogram($('#map-hist'), dots, LAYERS[layer][1])
+  $('#focus').textContent = `${dots.length.toLocaleString('en')} spots (${new Set(dots.map(d => d.r.id)).size} rds)${dots.some(d => have.has(d.r.id)) ? matchMedia('(pointer:coarse)').matches ? ' · Tap any point to open in 3D' : ' · Click any point to open in 3D' : ''}${layer === 'plants' && siteShare(G, M) ? ' · ' + siteShare(G, M) : ''}`
 }
 // Reaching a point by mouse, touch or keyboard. Points on the same spot are one stop, rounds with a replay first.
 function reach(cv) {
@@ -153,9 +240,22 @@ function drawOpenings(G) {
     const b = el('button', 'f open'), pic = el('span', 'pic'), im = el('img'), sv = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }); b.type = 'button'; b.dataset.key = o.key; b.setAttribute('aria-pressed', focus === o.key); im.src = `/data/${shown}.plan.png`; im.alt = ''; pic.style.aspectRatio = `${M.size[0]}/${M.size[1]}`; pic.append(im)
     for (const [x, y] of o.shape) { const d = el('i'); d.style.left = (.5 + (y - M.cy) / M.size[0]) * 100 + '%'; d.style.top = (.5 - (x - M.cx) / M.size[1]) * 100 + '%'; pic.append(d) }
     M.sites.forEach(([x, y], i) => { const d = el('u', '', i + 1); d.style.left = (.5 + (y - M.cy) / M.size[0]) * 100 + '%'; d.style.top = (.5 - (x - M.cx) / M.size[1]) * 100 + '%'; pic.append(d) })
-    const went = M.sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), won = o.v.filter(x => x.won).length, p = el('p')
-    p.textContent = o.n ? `${o.n} rounds, ${won} won. Then planted ${went.map((n, i) => `area ${i + 1}: ${n}`).join(', ')}, no plant: ${o.n - went.reduce((a, b) => a + b, 0)}.` : 'Not used here.'
-    const h = el('h3', '', pct(o.share)); h.append(el('small', '', ` of attack rounds, other teams ${pct(o.peers)}`)); b.append(pic, h, p); b.disabled = !o.n; b.onclick = () => pick(o.key); return b })))
+    const went = M.sites.map((_, i) => o.v.filter(x => x.r.seen.site === i).length), won = o.v.filter(x => x.won).length, noPlant = o.n - went.reduce((a, b) => a + b, 0)
+    const h = el('h3', '', pct(o.share)); h.append(el('small', '', ` vs ${pct(o.peers)} peers`))
+    b.append(pic, h)
+    if (o.n) {
+      const meta = el('div', 'open-meta')
+      meta.append(el('span', 'om-n', `${o.n} rds`), el('b', 'om-w ' + (won / o.n >= .5 ? 'pos' : 'neg'), `${pct(won / o.n)} W`))
+      const split = el('div', 'open-split'); split.setAttribute('aria-label', 'Site plant split')
+      const cols = ['#2fd3e6', '#ff4655', '#ffd35a', '#7a8c9e']
+      went.forEach((cnt, i) => { if (cnt) { const seg = el('i'); seg.style.flex = String(cnt); seg.style.background = cols[i % 3]; seg.title = `Area ${i + 1}: ${cnt}`; split.append(seg) } })
+      if (noPlant) { const seg = el('i'); seg.style.flex = String(noPlant); seg.style.background = '#516070'; seg.title = `No plant: ${noPlant}`; split.append(seg) }
+      const leg = el('p', 'open-leg', `${went.map((cnt, i) => `A${i + 1} ${cnt}`).join(' · ')} · None ${noPlant}`)
+      b.append(meta, split, leg)
+    } else {
+      b.append(el('p', 'open-leg', 'Unused here.'))
+    }
+    b.disabled = !o.n; b.onclick = () => pick(o.key); return b })))
 }
 function drawRounds(G, sel) {
   let v, title
@@ -184,16 +284,44 @@ function drawTables(G) {
   const order = Object.keys(NAME), rank = x => order.indexOf(x.what) + 1 || 99, sort = (a, b) => rank(a) - rank(b) || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0) || (a.s < b.s ? -1 : 1), label = x => F.side ? name(x.what) : `${name(x.what)}, ${side(x.s)}`
   const R = G.results.filter(x => x.n >= 10).sort(sort), flat = x => !x.solid && Math.abs(x.rate - x.peers) < .03 && (x.rate < .03 || x.rate > .97), H = G.habits.filter(x => x.n >= 10 && !flat(x)).sort(sort), same = G.habits.filter(x => x.n >= 10 && flat(x)).length
   $('#table').replaceChildren(table([['Situation'], ['Rounds'], ['Won'], ['Odds', 'hide'], ['Per 100', 'hide'], ['95% range', 'mid']], R.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.won), pct(x.odds), signed(x.m), interval(x.m, x.half, .25)] }))))
-  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Other teams'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} more ${same === 1 ? 'habit is' : 'habits are'} left out: every team always does it, or no team does.`)] : [])
+  $('#habit').replaceChildren(table([['Habit'], ['Rounds'], [teamName(F.team)], ['Other teams'], ['95% range', 'mid']], H.map(x => ({ key: x.key, cells: [label(x), x.n, pct(x.rate), pct(x.peers), interval(x.m, x.half, .35, true)] }))), ...same ? [el('p', 'sub', `${same} flat habit${same === 1 ? '' : 's'} hidden (0% or 100% across teams).`)] : [])
   // players: duels only, so this table is not the career rating
   const P = {}, get = p => P[p] ??= { rounds: 0, k: 0, d: 0, fk: 0, fd: 0, net: 0, op: 0, opd: 0, opr: new Set(), opw: 0, traded: 0 }
   for (const { r, won } of G.rounds) { for (const p in r.agents) if (teamOf(D, r, p) === F.team) get(p).rounds++
     r.kills.forEach((k, i) => { const [a, v] = [k[1], k[2]], mine = teamOf(D, r, a) === F.team; if (F.weapon && k[3] !== F.weapon) return
       if (mine) { const q = get(a); q.k++; q.net += k[8]; if (!i) q.fk++; if (k[3] === 'operator') { q.op++; if (!q.opr.has(r.id)) { q.opr.add(r.id); q.opw += won } } } else { const q = get(v); q.d++; q.net -= k[8]; q.traded += k[9]; if (!i) q.fd++; if (k[3] === 'operator') q.opd++ } }) }
   const L = Object.entries(P).filter(([p, q]) => q.rounds >= 10 && (!F.player || p === F.player)).sort((a, b) => b[1].net / b[1].rounds - a[1].net / a[1].rounds), per = (x, n) => (x / n * 100).toFixed(0)
-  $('#psub').textContent = `Duels only, per 100 rounds${F.weapon ? `, ${nice(F.weapon)} only` : ''}. Net is how far the player's kills and deaths moved the chance to win, in rounds.`
-  $('#people').replaceChildren(table([['Player'], ['Rounds'], ['Net'], ['Kills'], ['Deaths'], ['First kills'], ['First deaths'], ['Deaths traded'], ['Operator kills'], ['Rounds won with one'], ['Lost to Operator']],
-    L.map(([p, q]) => ({ cells: [D.players[p][0], q.rounds, signed(q.net / q.rounds), per(q.k, q.rounds), per(q.d, q.rounds), per(q.fk, q.rounds), per(q.fd, q.rounds), q.d ? pct(q.traded / q.d) : '0%', per(q.op, q.rounds), q.opr.size ? `${q.opw} of ${q.opr.size}` : 'none', per(q.opd, q.rounds)] }))))
+  const maxNet = Math.max(.01, ...L.map(([, q]) => Math.abs(q.net / q.rounds)))
+  const netCell = val => {
+    const w = el('span', 'p-net')
+    const bar = el('span', 'p-net-bar'); bar.setAttribute('aria-hidden', 'true')
+    const fill = el('i', val >= 0 ? 'pos' : 'neg'), mag = Math.min(50, Math.abs(val) / maxNet * 50)
+    fill.style.width = Math.max(2, mag) + '%'; fill.style.left = (val < 0 ? 50 - mag : 50) + '%'
+    bar.append(fill)
+    w.append(el('b', val >= 0 ? 'c-pos' : 'c-neg', signed(val)), bar)
+    return w
+  }
+  const tradeCell = (traded, d) => {
+    const rate = d ? traded / d : 0
+    const w = el('span', 'p-pct')
+    const bar = el('span', 'p-pct-bar'); bar.setAttribute('aria-hidden', 'true')
+    const fill = el('i'); fill.style.width = Math.round(rate * 100) + '%'; bar.append(fill)
+    w.append(el('span', '', pct(rate)), bar)
+    return w
+  }
+  $('#psub').textContent = `Per 100 rds${F.weapon ? ` (${nice(F.weapon)})` : ''} · Net = win-chance rounds gained · Click a player for spotlight.`
+  const activeSpot = F.player || (L.some(([p]) => p === spotPlayer) ? spotPlayer : L[0]?.[0] || '')
+  $('#people').replaceChildren(table([['Player'], ['Rounds'], ['Net'], ['Kills'], ['Deaths'], ['FK'], ['FD'], ['Traded'], ['Op K'], ['Op W/Rds'], ['Died to Op']],
+    L.map(([p, q]) => {
+      const fkp = q.fk / q.rounds * 100, fdp = q.fd / q.rounds * 100
+      const fkEl = el('span', fkp > fdp + 1 ? 'c-pos' : fkp < fdp - 1 ? 'c-neg' : '', per(q.fk, q.rounds))
+      return { id: p, on: p === activeSpot, go: () => { spotPlayer = p; drawTables(G) }, cells: [D.players[p][0], q.rounds, netCell(q.net / q.rounds), per(q.k, q.rounds), per(q.d, q.rounds), fkEl, per(q.fd, q.rounds), tradeCell(q.traded, q.d), per(q.op, q.rounds), q.opr.size ? `${q.opw}/${q.opr.size}` : '–', per(q.opd, q.rounds)] }
+    })))
+  drawPlayerSpotlight($('#player-spot'), {
+    D, G, F, playerId: activeSpot, operator: extra.operator,
+    onFilterPlayer: p => { F.player = p; draw() },
+    onOpenOp: p => { F.player = p; draw(); openTab('operator'); tab = 'operator'; save(); $('#evidence').scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+  })
 }
 
 // ---------- everything together ----------
@@ -213,7 +341,7 @@ function save() {
 // Two season files of their own. Undefined while loading, null when they were never built.
 const extra = { utility: undefined, operator: undefined }
 const C = { D, F, have, table, interval, roundCard, teamName, shown: () => shown, goMap: m => { F.map = m; draw() }, save: () => save() }
-const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C); drawVersus() }
+const drawExtra = () => { drawUtility($('#casts'), extra.utility, C); drawOperator($('#ops'), extra.operator, C); drawVersus(); if (G && found) { drawPracticePlan($('#scrim'), { D, G, found, F, US, teamName, shown, have, link, utility: extra.utility, operator: extra.operator }); drawTables(G) } }
 // Our team against the one on this page, or against the one chosen in the tab when the page is about us.
 function drawVersus() {
   const box = $('#matchup'); if (box.hidden) return
@@ -230,12 +358,14 @@ function draw() {
   const w = G.rounds.filter(x => x.won).length, T = teamName(F.team), m = new Set(G.rounds.map(x => x.r.sid)).size
   $('#title').textContent = F.team === US ? `${T}: review` : `${T}: scouting`; $('#hf').textContent = F.team === US ? 'What stands out' : 'How to play against them'
   $('#ours').hidden = F.team === US; $('#ours').onclick = () => { if (setHome(F.team)) { save(); location.reload() } else $('#ours').textContent = 'This browser does not keep choices' }
-  $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rounds in ${m} matches, ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
-  $('#tested').textContent = `${found.tried} things checked. Solid ones pass a test that allows for all of them, so other filters can change the label.`
+  $('#scope').textContent = G.rounds.length ? `${G.rounds.length.toLocaleString('en')} rds · ${m} matches · ${pct(w / G.rounds.length)} won` : 'No rounds for these filters'
+  $('#tested').textContent = `${found.tried} checks · click a card to map & open rounds.`
+  drawKpi(G, found)
+  drawVizDeck($('#viz-deck'), D, G, F)
   const show = all || found.list.findIndex(x => x.key === focus) > 2 ? found.list : found.list.slice(0, 3)
-  $('#rest').hidden = found.list.length <= 3; $('#rest').textContent = show.length < found.list.length ? `Show ${found.list.length - 3} more` : 'Show the top three'; $('#rest').onclick = () => { all = show.length < found.list.length; if (!all && found.list.findIndex(x => x.key === focus) > 2) focus = ''; draw() }
-  $('#list').replaceChildren(...found.list.length ? show.map(card) : [el('p', 'empty', `Nothing stands out from chance in ${G.rounds.length} rounds. Widen the filters, for example all maps or both sides.`)])
-  if (found.weak.length && show.length === found.list.length) $('#list').append(el('p', 'empty', `Below the odds, but could still be chance: ${found.weak.map(x => `${name(x.what).toLowerCase()} on ${side(x.s)} (${signed(x.m, 0)} per 100, ${x.n} rounds)`).join('; ')}.`))
+  $('#rest').hidden = found.list.length <= 3; $('#rest').textContent = show.length < found.list.length ? `Show ${found.list.length - 3} more` : 'Show top 3'; $('#rest').onclick = () => { all = show.length < found.list.length; if (!all && found.list.findIndex(x => x.key === focus) > 2) focus = ''; draw() }
+  $('#list').replaceChildren(...found.list.length ? show.map(card) : [el('p', 'empty', `No clear edge in ${G.rounds.length} rounds. Try widening filters.`)])
+  if (found.weak.length && show.length === found.list.length) $('#list').append(el('p', 'empty', `Below odds (unproven): ${found.weak.map(x => `${name(x.what).toLowerCase()} ${side(x.s)} (${signed(x.m, 0)}/100, ${x.n} rds)`).join(' · ')}`))
   drawTables(G); select(); $('#brief').hidden = false; $('#brief').href = '/brief.html#' + new URLSearchParams({ team: F.team, ...shown && { map: shown } }); drawExtra(); save()
 }
 draw(); if (tab && $(`#tab-${CSS.escape(tab)}`)) openTab(tab); else if (focus.startsWith('open:')) openTab('openings'); else if (focus && !found.list.some(x => x.key === focus)) openTab(G.habits.some(x => x.key === focus) ? 'habits' : 'situations')

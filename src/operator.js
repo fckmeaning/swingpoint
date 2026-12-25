@@ -8,7 +8,13 @@ const who = {}, spot = {}; let asked = {}, was = ''
 // The rate first, then its sample and range. Grey when the range is too wide to lean on.
 function rate(q) {
   if (!q) { const s = el('span', 'rate weak', '–'); s.append(el('small', '', 'under 10')); return s }
-  const s = el('span', q.high - q.low > .3 ? 'rate weak' : 'rate', pct(q.value)); s.append(el('small', '', `${q.yes} of ${q.n}`), el('small', '', q.yes === q.n ? 'every round' : q.yes ? `${pct(q.low)} to ${pct(q.high)}` : 'no round')); return s
+  const weak = q.high - q.low > .3
+  const s = el('span', weak ? 'rate weak' : 'rate', pct(q.value))
+  const bar = el('span', 'rate-bar'); bar.setAttribute('aria-hidden', 'true')
+  const fill = el('i', weak ? 'weak' : ''); fill.style.width = Math.max(2, Math.min(100, Math.round(q.value * 100))) + '%'
+  bar.append(fill)
+  s.append(bar, el('small', '', `${q.yes}/${q.n}`), el('small', '', q.yes === q.n ? 'all rds' : q.yes ? `${pct(q.low)}–${pct(q.high)}` : '0 rds'))
+  return s
 }
 
 export function drawOperator(box, file, C) {
@@ -26,11 +32,11 @@ export function drawOperator(box, file, C) {
     const me = rows.find(g => (g.player ?? '') === who[s]) ?? rows[0], p = me.player ?? '', name = p ? nm(p) : C.teamName(F.team)
     if (team && !F.player) h.append(el('small', '', `an Operator in ${team.rates.equipped.yes} of ${team.rates.equipped.n} rounds`))
     const holds = me.holds.map(q => ({ origin: q.origin, n: q.yes, on: spot[s] === String(q.origin), text: `${name} here at 8 to 10 s in ${q.yes} of ${q.n} Operator rounds, ${pct(q.value)} (${pct(q.low)} to ${pct(q.high)})`, pick: () => { spot[s] = spot[s] === String(q.origin) ? '' : String(q.origin); asked[s] = true; again() } }))
-    if (M) S.append(plan(M, map, holds, holds.length ? `Where ${name} ${p ? 'is' : 'are'} at 8 to 10 s with an Operator, in 10 m areas. A bigger disc means more rounds.` : `No area is held often enough by ${name} to draw.`))
-    const label = g => { const b = el('span', '', nm(g.player)); if (only) b.append(el('small', '', 'the only holder')); return b }
+    if (M) S.append(plan(M, map, holds, holds.length ? `8–10 s hold zones for ${name} (larger dot = more rds).` : `No repeated hold zone for ${name}.`))
+    const label = g => { const b = el('span', '', nm(g.player)); if (only) b.append(el('small', '', 'sole holder')); return b }
     const head = [['', ''], ...RATES.map(([, t]) => [t])]
     right.append(C.table([['Player'], ...head.slice(1)], rows.map(g => ({ id: g.player || 'team', on: g === me, go: () => { who[s] = g.player ?? ''; spot[s] = ''; asked[s] = true; again() }, cells: [label(g), ...RATES.map(([k]) => rate(g.rates[k]))] })), 'rates'))
-    right.append(el('h5', '', `${name}, by score before the round`), C.table([['Score'], ...head.slice(1)], ['tied', 'ahead', 'behind'].map(z => { const g = G.find(g => g.side === s && g.score === z && (g.player ?? '') === p); return { cells: [nice(z), ...RATES.map(([k]) => rate(g?.rates[k]))] } }), 'rates'))
+    right.append(el('h5', '', `${name} by score`), C.table([['Score'], ...head.slice(1)], ['tied', 'ahead', 'behind'].map(z => { const g = G.find(g => g.side === s && g.score === z && (g.player ?? '') === p); return { cells: [nice(z), ...RATES.map(([k]) => rate(g?.rates[k]))] } }), 'rates'))
     const B = (file.blueprint ?? []).filter(b => b.team === F.team && b.side === s), b = B.find(b => b.map === map), wide = B.find(b => !b.map)
     if (wide && !F.player) right.append(against(C, s, b, wide, M, asked, again))
     if (/^(stays|moves)$/.test(asked[s])) { const links = el('div', 'found'), stay = asked[s] === 'stays'; right.append(links)
@@ -43,20 +49,29 @@ export function drawOperator(box, file, C) {
         const k = r.kills.find(k => h.includes(k[1]) || h.includes(k[2])), won = k && h.includes(k[1]), scout = `&scout=op&of=${F.team}`
         return o ? { t: 10, scout, text: `${nm(h[0])} here by 10 s` } : { t: k?.[0] ?? 0, scout, text: k ? `${nm(won ? k[1] : k[2])} ${won ? 'wins' : 'loses'} the first fight at ${Math.floor(k[0])} s` : `${nm(h[0])} has no fight` }
       }, o ? `where the replay puts ${p ? name : 'a holder'} in this area at 8 to 10 s` : `${p ? name + ' starts' : 'the team starts'} with an Operator`)
-    } else right.append(el('p', 'sub hint', 'Choose a player or an area to open rounds in 3D.'))
+    } else right.append(el('p', 'sub hint', 'Select a player or zone to open 3D rounds.'))
     S.append(right); return S
   })])
 }
 // What to plan against it: when it comes out, whether the holder stays put, and what happens once the holder is dead.
 const WHEN = [['full', 'Rich'], ['mid', 'Half'], ['low', 'Poor'], ['second', 'After pistol']]
 function against(C, s, here, wide, M, asked, again) {
-  const box = el('div', 'against'), some = k => here?.[k] ? [here[k], ''] : [wide[k], ', all maps'], ul = el('ul'), add = (...x) => { const li = el('li'); li.append(...x); ul.append(li) }
+  const box = el('div', 'against'), some = k => here?.[k] ? [here[k], ''] : [wide[k], ' (all maps)'], ul = el('ul'), add = (...x) => { const li = el('li'); li.append(...x); ul.append(li) }
   const [q, on] = some('stays'), [f, off] = some('fall'), go = (k, t) => { const b = el('button', 'text', t); b.type = 'button'; b.setAttribute('aria-pressed', asked[s] === k); b.onclick = () => { asked[s] = asked[s] === k ? false : k; again() }; return b }
-  box.append(el('h5', '', 'Playing against it')); const cols = WHEN.filter(([k]) => wide.start[k])
-  if (cols.length) box.append(C.table([['Money'], ...cols.map(([, t]) => [t])], [{ cells: [Object.assign(el('span', '', 'Starts with it'), { title: '' }), ...cols.map(([k]) => rate(wide.start[k]))] }], 'rates'), el('p', 'sub', 'All maps. Rich means the players without the Operator carry 3,900 or more each, poor under 2,500.'))
-  if (q) add(el('b', '', `Still within 10 m of the first hold at 20 to 25 s in ${pct(q.value)}`), ` of ${q.n} rounds${on} (${pct(q.low)} to ${pct(q.high)}). `, ...(here ? [go('stays', 'Rounds where they stay'), ', ', go('moves', 'rounds where they move')] : []))
-  if (f) add(el('b', '', `Once the holder is dead they win ${pct(f.won)}`), ` of ${f.rounds} rounds${off}, where the odds say ${pct(f.odds)}. ${f.gain.high < 0 ? 'They fall apart without it.' : f.gain.low > 0 ? 'They cope better than most.' : 'No more than chance: the range includes no difference.'} (${Math.round(f.gain.low * 100)} to ${Math.round(f.gain.high * 100)} points)`.replace(/-(?=\d)/g, '−'))
-  if (!q && !f) add('Too few rounds with a living or a fallen holder to say more.')
+  box.append(el('h5', '', 'Counterplay profile')); const cols = WHEN.filter(([k]) => wide.start[k])
+  if (cols.length) box.append(C.table([['Economy'], ...cols.map(([, t]) => [t])], [{ cells: [Object.assign(el('span', '', 'Starts with Op'), { title: '' }), ...cols.map(([k]) => rate(wide.start[k]))] }], 'rates'), el('p', 'sub', 'All maps · Rich ≥3.9k / Poor <2.5k on teammates.'))
+  const agBar = (val, ref = null, lo = null, hi = null, tone = 'us') => {
+    const tr = el('span', 'ag-bar'); tr.setAttribute('aria-hidden', 'true')
+    const fl = el('i', tone); fl.style.width = Math.max(2, Math.min(100, Math.round(val * 100))) + '%'; tr.append(fl)
+    if (lo != null && hi != null) {
+      const ci = el('em', 'ag-ci'); ci.style.left = Math.max(0, Math.round(lo * 100)) + '%'; ci.style.width = Math.max(2, Math.round((hi - lo) * 100)) + '%'; tr.append(ci)
+    }
+    if (ref != null) { const tick = el('u'); tick.style.left = Math.max(1, Math.min(99, Math.round(ref * 100))) + '%'; tr.append(tick) }
+    return tr
+  }
+  if (q) add(el('b', '', `Anchors 20–25s: ${pct(q.value)}`), agBar(q.value, null, q.low, q.high, 'us'), el('small', 'ag-meta', `${q.n} rds${on} · CI ${pct(q.low)}–${pct(q.high)}`), ...(here ? [' ', go('stays', 'Stays'), ' · ', go('moves', 'Moves')] : []))
+  if (f) add(el('b', '', `Post-Op-death win: ${pct(f.won)}`), agBar(f.won, f.odds, null, null, f.won >= f.odds ? 'us' : 'lo'), el('small', 'ag-meta', `vs ${pct(f.odds)} odds · ${f.rounds} rds${off} · ${f.gain.high < 0 ? 'Vulnerable' : f.gain.low > 0 ? 'Resilient' : 'Within chance'}`))
+  if (!q && !f) add('Too few Operator rounds to rate anchor/post-death behaviour.')
   box.append(ul); return box
 }
 // Where a player stands at time t, between the two nearest points of the track. Null before it starts or after it ends.

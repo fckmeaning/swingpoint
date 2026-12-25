@@ -8,30 +8,30 @@
 </header>
 <main id="start" hidden>
   <section>
-    <p data-demo>This demo shows a finished review. To analyse your own GRID match file, install Swingpoint on your computer: the file never leaves it.</p>
-    <label id="drop" for="file"><b>Drop a match file here</b><span>GRID match file, .jsonl or .jsonl.zst. Add its ability positions file too if you have one.</span><input type="file" id="file" multiple accept=".jsonl,.zst,.json"></label>
+    <p data-demo>Demo match review. Install Swingpoint locally to analyse your own GRID files.</p>
+    <label id="drop" for="file"><b>Drop a match file</b><span>GRID .jsonl / .jsonl.zst (plus optional ability positions file).</span><input type="file" id="file" multiple accept=".jsonl,.zst,.json"></label>
     <div id="job" role="status" aria-live="polite" hidden><p></p><progress max="1" value="0"></progress></div>
     <p id="problem" role="alert" hidden></p>
-    <p class="sub">The file stays on this computer. You get every round in 3D, the moments that decided it, player values and habits. Attach your own recording afterwards to see the same moments on video.</p>
+    <p class="sub"><span class="privacy-badge">100% Local · Never Uploaded</span> 3D rounds, swing moments, player value, and local video sync.</p>
   </section>
   <section><h2>Analysed matches</h2><div id="old"></div></section>
 </main>
 <main id="report" hidden>
   <section class="wide" aria-labelledby="hd"><h2 id="hd">What decided it</h2><div id="decided"></div></section>
-  <section class="wide"><h2 id="hs">Round by round</h2><p class="sub">Each column is a round. Its height is how unlikely the win was at the worst moment: a tall column is a comeback. Pick one to see it.</p><div id="strip"></div></section>
+  <section class="wide"><h2 id="hs">Round by round</h2><p class="sub">Click to inspect · taller = bigger comeback · divider = halftime.</p><div id="momentum" class="match-mom" hidden></div><div id="strip"></div></section>
   <section><h2 id="hr"></h2><p class="sub" id="rsub"></p><div id="curve"></div>
   <div id="video"><h3>Recording</h3>
-    <div id="none"><label class="btn" for="clip">Choose a video of this match<input type="file" id="clip" accept="video/*"></label><p class="sub">It is played here and never uploaded. Mark the start of one round and every moment on this page opens in the video.</p></div>
+    <div id="none"><div class="rec-head"><label class="btn" for="clip">Attach match video<input type="file" id="clip" accept="video/*"></label><span class="privacy-badge">100% Local · Never Uploaded</span></div><p class="sub">Mark one round start to jump any moment straight to video.</p></div>
     <div id="player" hidden><video controls playsinline></video>
-      <div id="sync"><label>Round on screen<select id="which"></select></label><button type="button" id="mark">It goes live at this frame</button><button type="button" data-d="-1" aria-label="Shift one second earlier">−1 s</button><button type="button" data-d="1" aria-label="Shift one second later">+1 s</button></div>
+      <div id="sync"><label>Round on screen<select id="which"></select></label><button type="button" id="mark">Live at this frame</button><button type="button" data-d="-1" aria-label="Shift one second earlier">−1 s</button><button type="button" data-d="1" aria-label="Shift one second later">+1 s</button></div>
       <p class="sub" id="state" role="status"></p></div>
   </div></section>
-  <section aria-labelledby="hm"><h2 id="hm">Moments of the round</h2><p class="sub">How far each one moved the chance to win. Open it in 3D or in your recording.</p><div id="steps"></div></section>
+  <section aria-labelledby="hm"><h2 id="hm">Moments of the round</h2><p class="sub">Swing per event · jump to 3D or video.</p><div id="steps"></div></section>
   <section class="wide" id="evidence" aria-labelledby="he"><h2 id="he">Look closer</h2><div role="tablist" aria-labelledby="he"></div>
-  <div role="tabpanel" id="away" data-tab="Rounds that got away"><h3>Rounds that got away</h3><p class="sub">Lost after the odds reached 75% or more.</p><div id="lost"></div></div>
-  <div role="tabpanel" id="turning" data-tab="Turning points"><h3>Turning points</h3><p class="sub">The kills and plants that moved the odds most, for both teams. Defuses are left out: by then the fight is over.</p><div id="turns"></div></div>
-  <div role="tabpanel" id="squad" data-tab="Players"><h3>Players</h3><p class="sub">Rounds each player added or cost over the match, split by how. Support is assists, trades and ability damage.</p><div id="people"></div></div>
-  <div role="tabpanel" id="usual" data-tab="Habits"><h3>Habits in this match</h3><p class="sub">Times it happened, next to what is usual for top teams on these maps. One match is too short to prove a habit, so read it as a reason to look.</p><div id="habits"></div></div>
+  <div role="tabpanel" id="away" data-tab="Rounds that got away"><h3>Rounds that got away</h3><p class="sub">Lost after ≥75% win chance.</p><div id="lost"></div></div>
+  <div role="tabpanel" id="turning" data-tab="Turning points"><h3>Turning points</h3><p class="sub">Top win-chance swings (kills &amp; plants).</p><details class="method-note"><summary>Method</summary><p>Defuses are excluded because the fight is already settled by then.</p></details><div id="turns"></div></div>
+  <div role="tabpanel" id="squad" data-tab="Players"><h3>Players</h3><p class="sub">Net rounds by category (Support = assists, trades, util).</p><div id="people"></div></div>
+  <div role="tabpanel" id="usual" data-tab="Habits"><h3>Habits in this match</h3><p class="sub">Match rate vs top-team baseline.</p><details class="method-note"><summary>Method</summary><p>One match is too short to prove a habit—treat as a prompt to check tape.</p></details><div id="habits"></div></div>
   </section>
 </main>
 <footer><p id="model"></p><p><span data-real>Win chances come from a model trained on pro rounds.</span><span data-demo>Everything here is invented to show how the tool works. No real team, player or match is in it.</span> This project isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.</p></footer>

@@ -26,7 +26,7 @@ export function swap(box, nodes) {
 // Season totals follow team, map and side only. Say so when another filter is set.
 export function scopeNote(F, skip) {
   const set = Object.entries(skip).filter(([k]) => F[k]).map(([, t]) => t); if (!set.length) return []
-  return [el('p', 'note', `Not filtered by ${set.length > 1 ? set.slice(0, -1).join(', ') + ' or ' + set.at(-1) : set[0]}. These are season totals per team, map and side, so ${set.length > 1 ? 'those filters do' : 'that filter does'} not change them.`)]
+  return [el('p', 'note', `Season totals ignore ${set.join(', ')} filters (team/map/side only).`)]
 }
 
 // Nothing on this map: offer the maps that do have something.
@@ -47,8 +47,8 @@ export async function showRounds(box, C, s, rounds, test, words) {
     const some = rounds.slice(i, i + 6), got = await Promise.all(some.map(r => load(r.id))); if (box._run !== run) return
     some.forEach((r, j) => { if (!got[j]) { missed++; return } read++; const x = test(got[j], r); if (x) hits.push({ r, s, won: r.won === (s === 'att'), ...x }) })
   }
-  const all = `${read} of ${rounds.length} 3D replay${rounds.length === 1 ? '' : 's'} on ${nice(C.shown())} ${side(s)}`
+  const all = `${read}/${rounds.length} 3D replays (${nice(C.shown())} ${side(s)})`
   h.textContent = hits.length ? `Rounds ${words}` : `No 3D replay yet for rounds ${words}`
   list.replaceChildren(...hits.slice(0, 8).map(x => C.roundCard(x, x.text)))
-  h.after(el('p', 'sub', rounds.length ? `${hits.length ? `${Math.min(8, hits.length)} shown, found` : 'Looked'} by reading ${all}.${missed ? ` ${missed} could not be read.` : ''} The season total also counts rounds that have no replay.` : `None of these rounds are in 3D yet.`))
+  h.after(el('p', 'sub', rounds.length ? `${hits.length ? `${Math.min(8, hits.length)} shown` : '0 found'} from ${all}.${missed ? ` (${missed} unreadable)` : ''}` : 'No 3D replays yet for these rounds.'))
 }
